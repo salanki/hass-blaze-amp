@@ -1,0 +1,50 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "description": "Enter the IP address (or hostname) of the Blaze or Origin amplifier on your network. The control port is 7621 unless you changed it.",
+        "data": {
+          "host": "Host",
+          "port": "Port"
+        }
+      },
+      "reconfigure": {
+        "description": "Update the IP address or port for this amplifier. The serial number must match the originally configured device.",
+        "data": {
+          "host": "Host",
+          "port": "Port"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Could not reach the amplifier or it returned no serial number"
+    },
+    "abort": {
+      "already_configured": "This amplifier is already configured",
+      "wrong_device": "That host is a different amplifier (serial number mismatch)",
+      "reconfigure_successful": "Amplifier connection updated"
+    }
+  },
+  "entity": {
+    "switch": {
+      "power": { "name": "Power" }
+    },
+    "binary_sensor": {
+      "signal_in": { "name": "Input signal" },
+      "signal_out": { "name": "Output signal" }
+    },
+    "sensor": {
+      "power_state": {
+        "name": "Power state",
+        "state": {
+          "on": "On",
+          "standby": "Standby",
+          "unknown": "Unknown"
+        }
+      },
+      "dante_clock": { "name": "Dante clock" },
+      "sample_rate": { "name": "Sample rate" },
+      "dante_ip": { "name": "Dante IP" }
+    }
+  }
+}

@@ -1,0 +1,72 @@
+# Architecture
+
+## Layers
+
+```
+custom_components/blaze_amp/
+  pyblazeamp/            # standalone async client (no Home Assistant imports)
+    client.py            # TCP command socket + clip-subscription socket
+    models.py            # AmpInfo / OutputInfo / OutputState / AmpStatus
+    exceptions.py        # BlazeAmpError / ConnectionError / CommandError
+  coordinator.py         # discovery + DataUpdateCoordinator (one per amp)
+  __init__.py            # setup/unload, runtime_data, clip-push wiring
+  entity.py              # shared device wiring (DeviceInfo, unique_id)
+  config_flow.py         # manual host entry + reconfigure
+  switch.py / number.py / binary_sensor.py / sensor.py
+```
+
+`pyblazeamp` is a clean, importable client with no HA dependency (published as a
+package via `pyproject.toml`), mirroring the project's other integrations.
+
+## Client (`pyblazeamp.client.BlazeAmpClient`)
+
+- **Command socket** — one persistent `asyncio` connection, serialized through a
+  lock. `_send_and_collect` writes one or more commands and reads until it has
+  seen one terminating ack (`*`/`#`) per command, collecting `+PARAM value` data.
+  A single failed command surfaces as `BlazeAmpCommandError` (with the `Exx`
+  code); connection loss surfaces as `BlazeAmpConnectionError`. The socket
+  reconnects lazily on the next call.
+- **Subscription socket** — a separate connection running a background task that
+  subscribes to `*.DYN.CLIP`, parses momentary clip flags, latches them per
+  output (~30 s), and invokes a callback so HA updates immediately. It
+  auto-reconnects with backoff. The command socket never carries unsolicited
+  data, keeping its parser simple.
+- Both sockets and the task are torn down in `async_close()`.
+
+## Discovery (`coordinator.async_discover`)
+
+Run once at setup:
+1. Batch-read identity (`SERIAL`, `MODEL_NAME`, `VENDOR_NAME`, firmware, MACs,
+   `API_VERSION`, `DEVICE_NAME`).
+2. Probe channels by batch-reading `OUT-1..8.GAIN`; keep those that respond.
+   Origin amps keep only odd channels (bridge-tied).
+3. Read `OUT-n.SRC` and the referenced `ZONE-<letter>.NAME`. An output is
+   *active* when its zone has a customized (non-`Zone X`) name. Active outputs
+   get gain/mute/clip entities; names come from the zone, disambiguated by
+   channel when several outputs share a zone.
+
+## Coordinator
+
+`local_polling`, ~10 s. Each cycle batch-reads `STATE`, `SIGNAL_IN/OUT`, Dante
+diagnostics, and per active output `GAIN`/`MUTE` into an `AmpStatus`. Connection
+errors map to `UpdateFailed`. Clip state is **not** in the polled snapshot — it's
+read live from the client's latch; the clip callback calls
+`async_set_updated_data` to push, and the regular poll clears expired latches.
+
+## Entities
+
+- One device per amp (`identifiers={(DOMAIN, serial)}`, MAC connection).
+- Stable unique IDs: `{serial}_{key}` (e.g. `…_power`, `…_out_4_gain`).
+- Power is an amp-level `switch`. Gain is a per-output `number` (config category,
+  clamped). Mute is a per-output `switch`. Signal/clip are `binary_sensor`s;
+  diagnostics are `sensor`s. Static identity lives in `DeviceInfo`, not sensors.
+- Control calls raise `HomeAssistantError` on failure (service-facing), distinct
+  from polling's `UpdateFailed`.
+
+## Why a switch, not a media_player
+
+Power is the only amp-wide control; gain/mute/signal are per output. A
+media_player would either be a thin power-only entity or, per output, fight over
+the single shared power state. A power `switch` plus per-output entities models
+the hardware honestly and keeps the upstream player (which owns real playback
+volume) as the source of truth for volume.

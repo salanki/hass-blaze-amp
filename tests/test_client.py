@@ -1,0 +1,145 @@
+from __future__ import annotations
+
+import asyncio
+
+import pytest
+
+from custom_components.blaze_amp.pyblazeamp import (
+    BlazeAmpClient,
+    BlazeAmpCommandError,
+    to_bool,
+    to_float,
+    to_int,
+)
+
+
+class FakeReader:
+    def __init__(self, lines: list[str]) -> None:
+        self._lines = [f"{line}\r\n".encode() for line in lines]
+
+    async def readline(self) -> bytes:
+        if self._lines:
+            return self._lines.pop(0)
+        return b""
+
+
+class FakeWriter:
+    def __init__(self) -> None:
+        self.written = b""
+        self._closing = False
+
+    def write(self, data: bytes) -> None:
+        self.written += data
+
+    async def drain(self) -> None:
+        pass
+
+    def is_closing(self) -> bool:
+        return self._closing
+
+    def close(self) -> None:
+        self._closing = True
+
+
+def _patch_conn(monkeypatch, lines: list[str]) -> FakeWriter:
+    writer = FakeWriter()
+    reader = FakeReader(lines)
+
+    async def _open(host, port):
+        return reader, writer
+
+    monkeypatch.setattr(asyncio, "open_connection", _open)
+    return writer
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [("1", True), ("0", False), ('"ON"', True), ("OFF", False), ("x", None)],
+)
+def test_to_bool(raw, expected):
+    assert to_bool(raw) is expected
+
+
+def test_to_float_and_int():
+    assert to_float("-8.00") == -8.0
+    assert to_float("nope") is None
+    assert to_int("48000") == 48000
+    assert to_int("") is None
+
+
+async def test_get_parses_data_and_strips_quotes(monkeypatch):
+    _patch_conn(
+        monkeypatch,
+        [
+            '+SYSTEM.DEVICE.MODEL_NAME "PowerZone Connect 1008D"',
+            "*GET SYSTEM.DEVICE.MODEL_NAME",
+        ],
+    )
+    client = BlazeAmpClient("host")
+    data = await client.async_get(["SYSTEM.DEVICE.MODEL_NAME"])
+    assert data == {"SYSTEM.DEVICE.MODEL_NAME": "PowerZone Connect 1008D"}
+
+
+async def test_batched_get_correlates_multiple_acks(monkeypatch):
+    writer = _patch_conn(
+        monkeypatch,
+        [
+            "+OUT-1.GAIN -8.00",
+            "*GET OUT-1.GAIN",
+            "+OUT-1.MUTE 0",
+            "*GET OUT-1.MUTE",
+        ],
+    )
+    client = BlazeAmpClient("host")
+    data = await client.async_get(["OUT-1.GAIN", "OUT-1.MUTE"])
+    assert data == {"OUT-1.GAIN": "-8.00", "OUT-1.MUTE": "0"}
+    assert b"GET OUT-1.GAIN\r\nGET OUT-1.MUTE\r\n" == writer.written
+
+
+async def test_missing_param_absent_from_result(monkeypatch):
+    # Failed GET yields only the error ack, no +data line.
+    _patch_conn(monkeypatch, ["#GET SYSTEM.DEVICE.MODEL|Command Failed"])
+    client = BlazeAmpClient("host")
+    data = await client.async_get(["SYSTEM.DEVICE.MODEL"])
+    assert data == {}
+
+
+async def test_set_error_raises_with_code(monkeypatch):
+    _patch_conn(
+        monkeypatch,
+        ["#SET OUT-1.GAIN 999|E104: Invalid Parameter Value"],
+    )
+    client = BlazeAmpClient("host")
+    with pytest.raises(BlazeAmpCommandError) as exc:
+        await client.async_set("OUT-1.GAIN", "999")
+    assert exc.value.code == "E104"
+
+
+async def test_power_verbs_write_bare_command(monkeypatch):
+    writer = _patch_conn(monkeypatch, ["*POWER_ON"])
+    client = BlazeAmpClient("host")
+    await client.async_power_on()
+    assert writer.written == b"POWER_ON\r\n"
+
+
+async def test_ping_ignores_pong_data_line(monkeypatch):
+    _patch_conn(monkeypatch, ["PONG", "*PING"])
+    client = BlazeAmpClient("host")
+    await client.async_ping()  # should not raise
+
+
+def test_clip_subscription_latches_output():
+    client = BlazeAmpClient("host", clip_latch_seconds=30)
+    fired = []
+    client._clip_callback = lambda: fired.append(True)
+    assert client.clip_active(3) is False
+    client._handle_sub_line("+OUT-3.DYN.CLIP 1")
+    assert client.clip_active(3) is True
+    assert fired == [True]
+
+
+def test_clip_subscription_ignores_signal_and_inputs():
+    client = BlazeAmpClient("host")
+    client._handle_sub_line("+OUT-3.DYN.SIGNAL -42.1")
+    client._handle_sub_line("+IN-100.DYN.CLIP 1")
+    assert client.clip_active(3) is False

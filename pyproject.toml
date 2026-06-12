@@ -1,0 +1,46 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pyblazeamp"
+version = "0.1.0"
+description = "Async Python client for Blaze (PowerZone Connect) and Origin (ProA) amplifiers over their TCP control protocol"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "Peter Salanki" }]
+dependencies = []
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8",
+    "pytest-asyncio>=0.23",
+    "pytest-homeassistant-custom-component>=0.13",
+    "ruff>=0.4",
+    "homeassistant>=2024.11",
+]
+
+[tool.setuptools.package-dir]
+pyblazeamp = "custom_components/blaze_amp/pyblazeamp"
+
+[tool.setuptools.packages]
+find = { where = ["custom_components/blaze_amp"], include = ["pyblazeamp*"] }
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+# Two entries: the first lets tests import `pyblazeamp` as a top-level package
+# (standalone-client compat). The second ("." = repo root) lets them import
+# `custom_components.blaze_amp` for the HA integration tests.
+pythonpath = ["custom_components/blaze_amp", "."]
+# Exclude live tests by default; `pytest -m live` opts in.
+addopts = "-ra -m 'not live'"
+markers = [
+    "live: read-only tests that hit a real amplifier over TCP (opt-in, require BLAZE_AMP_HOST in env)",
+]
+
+[tool.ruff]
+line-length = 88
+target-version = "py311"

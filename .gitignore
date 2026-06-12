@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+build/
+dist/
+.venv/
+.env
+
+# Local protocol research artifacts (full GET * dumps contain device serials,
+# MACs, and network layout). Keep raw captures out of the repo.
+captures/
+*.dump
