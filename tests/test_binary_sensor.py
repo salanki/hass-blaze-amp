@@ -5,7 +5,7 @@ from homeassistant.helpers import entity_registry as er
 
 from .helpers import BLAZE_PARAMS
 
-SERIAL = "2542060703P00138"
+SERIAL = "PZC1008D00000001"
 
 
 def _eid(hass, key: str) -> str:

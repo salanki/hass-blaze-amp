@@ -7,13 +7,13 @@ from typing import Any
 # A realistic 8-channel Blaze (Kitchen-WineRoom) parameter snapshot. Outputs map
 # to four named (active) zones A/C/E/G; B/D/F/H keep default names (unused).
 BLAZE_PARAMS: dict[str, str] = {
-    "SYSTEM.DEVICE.SERIAL": "2542060703P00138",
+    "SYSTEM.DEVICE.SERIAL": "PZC1008D00000001",
     "SYSTEM.DEVICE.MODEL_NAME": "PowerZone Connect 1008D",
     "SYSTEM.DEVICE.VENDOR_NAME": "Blaze Audio",
     "SYSTEM.DEVICE.FIRMWARE": "1.8.2",
     "SYSTEM.DEVICE.FIRMWARE_DATE": "Jun 12 2025 11:58:27",
-    "SYSTEM.DEVICE.MAC": "84:1F:E8:0D:28:87",
-    "SYSTEM.DEVICE.WIFI_MAC": "84:1F:E8:0D:28:84",
+    "SYSTEM.DEVICE.MAC": "DE:AD:BE:EF:00:01",
+    "SYSTEM.DEVICE.WIFI_MAC": "DE:AD:BE:EF:00:02",
     "API_VERSION": "1.5",
     "SETUP.SYSTEM.DEVICE_NAME": "Blaze Kitchen-WineRoom",
     "SYSTEM.STATUS.STATE": "STANDBY",

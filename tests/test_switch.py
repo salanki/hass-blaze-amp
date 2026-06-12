@@ -3,7 +3,7 @@ from __future__ import annotations
 from homeassistant.const import STATE_OFF, STATE_ON
 from homeassistant.helpers import entity_registry as er
 
-SERIAL = "2542060703P00138"
+SERIAL = "PZC1008D00000001"
 
 
 def _entity_id(hass, key: str) -> str:

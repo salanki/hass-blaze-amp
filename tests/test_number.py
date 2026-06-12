@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 from homeassistant.helpers import entity_registry as er
 
-SERIAL = "2542060703P00138"
+SERIAL = "PZC1008D00000001"
 
 
 def _gain_eid(hass, n: int) -> str:

@@ -31,7 +31,7 @@ async def test_user_flow_creates_entry(hass):
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["title"] == "Blaze Kitchen-WineRoom"
     assert result["data"] == {CONF_HOST: "10.0.0.5", CONF_PORT: 7621}
-    assert result["result"].unique_id == "2542060703P00138"
+    assert result["result"].unique_id == "PZC1008D00000001"
 
 
 async def test_user_flow_cannot_connect(hass, monkeypatch):
@@ -59,7 +59,7 @@ async def test_reconfigure_updates_host(hass):
     entry = MockConfigEntry(
         domain=DOMAIN,
         data={CONF_HOST: "10.0.0.5", CONF_PORT: 7621},
-        unique_id="2542060703P00138",
+        unique_id="PZC1008D00000001",
     )
     entry.add_to_hass(hass)
 
@@ -96,7 +96,7 @@ async def test_duplicate_serial_aborts(hass):
     existing = MockConfigEntry(
         domain=DOMAIN,
         data={CONF_HOST: "10.0.0.5", CONF_PORT: 7621},
-        unique_id="2542060703P00138",
+        unique_id="PZC1008D00000001",
     )
     existing.add_to_hass(hass)
 

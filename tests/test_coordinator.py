@@ -9,7 +9,7 @@ async def test_discover_blaze_identity_and_active_outputs():
     client = FakeClient()
     info, outputs = await async_discover(client)
 
-    assert info.serial == "2542060703P00138"
+    assert info.serial == "PZC1008D00000001"
     assert info.model_name == "PowerZone Connect 1008D"
     assert info.vendor == "Blaze Audio"
     assert info.is_origin is False
