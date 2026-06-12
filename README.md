@@ -67,6 +67,9 @@ used as the unique ID, so re-adding by IP is safe.
   safe musical range (−80…+12 dB) and values are clamped before writing.
 - Clip flags are only available via the live subscription stream (not pollable)
   and are momentary, so the "recent clip" sensor latches for ~30 s.
+- With the amp's default auto-wake mode, turning **off** an amp only sticks while
+  no audio is present — if a signal is flowing it re-wakes immediately. Power-off
+  is meaningful for idle amps.
 - EQ, limiters, speaker presets, Wi-Fi, firmware, and source routing are out of
   scope.
 

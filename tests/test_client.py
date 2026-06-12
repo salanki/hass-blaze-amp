@@ -40,6 +40,9 @@ class FakeWriter:
     def close(self) -> None:
         self._closing = True
 
+    async def wait_closed(self) -> None:
+        pass
+
 
 def _patch_conn(monkeypatch, lines: list[str]) -> FakeWriter:
     writer = FakeWriter()
@@ -126,6 +129,38 @@ async def test_ping_ignores_pong_data_line(monkeypatch):
     _patch_conn(monkeypatch, ["PONG", "*PING"])
     client = BlazeAmpClient("host")
     await client.async_ping()  # should not raise
+
+
+async def test_eof_drops_connection_and_reconnects(monkeypatch):
+    # First connection returns EOF mid-exchange; the client must discard it and
+    # open a fresh connection on the next call.
+    opened = []
+
+    def make_conn(lines):
+        reader = FakeReader(lines)
+        writer = FakeWriter()
+
+        async def _open(host, port):
+            opened.append(writer)
+            return reader, writer
+
+        return _open
+
+    client = BlazeAmpClient("host")
+
+    monkeypatch.setattr(asyncio, "open_connection", make_conn([]))  # immediate EOF
+    with pytest.raises(Exception):
+        await client.async_get(["SYSTEM.STATUS.STATE"])
+    assert opened[0].is_closing() is True  # poisoned socket was dropped
+
+    monkeypatch.setattr(
+        asyncio,
+        "open_connection",
+        make_conn(["+SYSTEM.STATUS.STATE STANDBY", "*GET SYSTEM.STATUS.STATE"]),
+    )
+    data = await client.async_get(["SYSTEM.STATUS.STATE"])
+    assert data == {"SYSTEM.STATUS.STATE": "STANDBY"}
+    assert len(opened) == 2  # a brand-new connection was opened
 
 
 def test_clip_subscription_latches_output():

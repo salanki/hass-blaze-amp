@@ -55,6 +55,43 @@ async def test_user_flow_cannot_connect(hass, monkeypatch):
     assert result["errors"] == {"base": "cannot_connect"}
 
 
+async def test_reconfigure_updates_host(hass):
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={CONF_HOST: "10.0.0.5", CONF_PORT: 7621},
+        unique_id="2542060703P00138",
+    )
+    entry.add_to_hass(hass)
+
+    result = await entry.start_reconfigure_flow(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_HOST: "10.0.0.8", CONF_PORT: 7621}
+    )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "reconfigure_successful"
+    assert entry.data[CONF_HOST] == "10.0.0.8"
+    # No second entry created.
+    assert len(hass.config_entries.async_entries(DOMAIN)) == 1
+
+
+async def test_reconfigure_wrong_device_aborts(hass, monkeypatch):
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={CONF_HOST: "10.0.0.5", CONF_PORT: 7621},
+        unique_id="DIFFERENT-SERIAL",
+    )
+    entry.add_to_hass(hass)
+
+    result = await entry.start_reconfigure_flow(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_HOST: "10.0.0.8", CONF_PORT: 7621}
+    )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "wrong_device"
+    # Host must NOT change when the serial doesn't match.
+    assert entry.data[CONF_HOST] == "10.0.0.5"
+
+
 async def test_duplicate_serial_aborts(hass):
     existing = MockConfigEntry(
         domain=DOMAIN,

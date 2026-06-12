@@ -45,3 +45,29 @@ async def test_unload_closes_client(hass, setup_integration):
     assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()
     assert client.closed is True
+
+
+async def test_power_unknown_state_is_unknown_not_off(hass, setup_integration):
+    from .helpers import BLAZE_PARAMS
+
+    params = dict(BLAZE_PARAMS)
+    params["SYSTEM.STATUS.STATE"] = "INITIALIZING"
+    entry, client = await setup_integration(params)
+    # Unexpected state must read 'unknown', never a misleading 'off'.
+    assert hass.states.get(_entity_id(hass, "power")).state == "unknown"
+
+
+async def test_entities_unavailable_after_poll_failure(hass, setup_integration):
+    from custom_components.blaze_amp.pyblazeamp import BlazeAmpConnectionError
+
+    entry, client = await setup_integration()
+    eid = _entity_id(hass, "power")
+    assert hass.states.get(eid).state != "unavailable"
+
+    async def _boom(_params):
+        raise BlazeAmpConnectionError("down")
+
+    client.async_get = _boom
+    await entry.runtime_data.coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert hass.states.get(eid).state == "unavailable"

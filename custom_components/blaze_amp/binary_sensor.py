@@ -22,7 +22,7 @@ from .pyblazeamp import AmpStatus, OutputInfo
 
 @dataclass(frozen=True, kw_only=True)
 class BlazeAmpBinarySensorDescription(BinarySensorEntityDescription):
-    value_fn: Callable[[AmpStatus], bool]
+    value_fn: Callable[[AmpStatus], bool | None]
 
 
 AMP_SENSORS: tuple[BlazeAmpBinarySensorDescription, ...] = (

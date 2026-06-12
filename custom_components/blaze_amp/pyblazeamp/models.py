@@ -62,8 +62,8 @@ class AmpStatus:
     """Dynamic amp state, refreshed each poll cycle."""
 
     state: str
-    signal_in: bool = False
-    signal_out: bool = False
+    signal_in: bool | None = None
+    signal_out: bool | None = None
     dante_clock: str | None = None
     sample_rate: int | None = None
     dante_ip: str | None = None

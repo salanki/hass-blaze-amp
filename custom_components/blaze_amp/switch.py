@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 from homeassistant.components.switch import SwitchDeviceClass, SwitchEntity
@@ -41,7 +42,14 @@ class BlazeAmpPowerSwitch(BlazeAmpEntity, SwitchEntity):
     @property
     def is_on(self) -> bool | None:
         data = self.coordinator.data
-        return data.is_on if data is not None else None
+        if data is None:
+            return None
+        state = (data.state or "").strip().upper()
+        if state == "ON":
+            return True
+        if state == "STANDBY":
+            return False
+        return None  # unexpected/missing state -> unknown, not "off"
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         try:
@@ -60,8 +68,7 @@ class BlazeAmpPowerSwitch(BlazeAmpEntity, SwitchEntity):
     def _optimistic_state(self, state: str) -> None:
         data = self.coordinator.data
         if data is not None:
-            data.state = state
-            self.coordinator.async_set_updated_data(data)
+            self.coordinator.async_set_updated_data(replace(data, state=state))
 
 
 class BlazeAmpMuteSwitch(BlazeAmpEntity, SwitchEntity):
@@ -94,7 +101,4 @@ class BlazeAmpMuteSwitch(BlazeAmpEntity, SwitchEntity):
             await self.coordinator.client.async_set_output_mute(self._output, mute)
         except BlazeAmpError as err:
             raise HomeAssistantError(f"Failed to set mute: {err}") from err
-        data = self.coordinator.data
-        if data is not None and self._output in data.outputs:
-            data.outputs[self._output].mute = mute
-            self.coordinator.async_set_updated_data(data)
+        self.coordinator.apply_optimistic_output(self._output, mute=mute)

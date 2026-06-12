@@ -39,6 +39,17 @@ share the same command set.
 - `SETUP.POWER.POWER_ON` is the *wake-source* mode enum (`AUDIO_DSP` / `AUDIO` /
   `TRIGGER` / `NETWORK`), **not** a live toggle. `SETUP.POWER.STANDBY_TIME` and
   `SETUP.POWER.MUTE_TIME` configure the auto-standby timers.
+- **Caveat:** with the default `AUDIO_DSP` wake mode, `POWER_OFF` only *sticks*
+  while no audio is present. If a signal is flowing, the amp re-wakes almost
+  immediately (verified live: `STATE` returned to `ON` right after `POWER_OFF`
+  while `SIGNAL_IN = SIGNAL`). Powering an amp off is therefore meaningful only
+  when it is idle.
+
+## Signal presence
+
+- `SYSTEM.STATUS.SIGNAL_IN` / `SIGNAL_OUT` report `"SIGNAL"` when audio is present
+  and `"OFF"` when not (verified live) — **not** `ON`/`OFF`. Treat any value other
+  than `OFF`/`NONE`/empty as "signal present".
 
 ## Identity
 

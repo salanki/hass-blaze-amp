@@ -61,7 +61,4 @@ class BlazeAmpGainNumber(BlazeAmpEntity, NumberEntity):
             await self.coordinator.client.async_set_output_gain(self._output, clamped)
         except BlazeAmpError as err:
             raise HomeAssistantError(f"Failed to set gain: {err}") from err
-        data = self.coordinator.data
-        if data is not None and self._output in data.outputs:
-            data.outputs[self._output].gain = clamped
-            self.coordinator.async_set_updated_data(data)
+        self.coordinator.apply_optimistic_output(self._output, gain=clamped)

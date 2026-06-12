@@ -16,7 +16,8 @@ def _eid(hass, key: str) -> str:
 
 async def test_signal_sensors_reflect_status(hass, setup_integration):
     params = dict(BLAZE_PARAMS)
-    params["SYSTEM.STATUS.SIGNAL_OUT"] = "ON"
+    # Real amps report "SIGNAL" (present) vs "OFF" (absent), not ON/OFF.
+    params["SYSTEM.STATUS.SIGNAL_OUT"] = "SIGNAL"
     entry, client = await setup_integration(params)
     assert hass.states.get(_eid(hass, "signal_out")).state == STATE_ON
     assert hass.states.get(_eid(hass, "signal_in")).state == STATE_OFF

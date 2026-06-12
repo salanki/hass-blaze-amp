@@ -47,6 +47,15 @@ async def test_unused_zone_outputs_are_inactive():
     assert out8.name == "Output 8"
 
 
+async def test_signal_present_parsing():
+    from custom_components.blaze_amp.coordinator import _signal_present
+
+    assert _signal_present("SIGNAL") is True
+    assert _signal_present("ON") is True
+    assert _signal_present("OFF") is False
+    assert _signal_present(None) is None  # missing -> unknown, not "no signal"
+
+
 async def test_setup_builds_status_snapshot(setup_integration):
     entry, client = await setup_integration()
     coordinator = entry.runtime_data.coordinator

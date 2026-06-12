@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
@@ -49,6 +50,17 @@ _LOGGER = logging.getLogger(__name__)
 def _is_default_zone_name(letter: str, name: str | None) -> bool:
     """True when a zone still carries its factory ``Zone X`` name (= unused)."""
     return not name or name.strip().upper() == f"ZONE {letter}".upper()
+
+
+def _signal_present(value: str | None) -> bool | None:
+    """SIGNAL_IN/OUT report ``"SIGNAL"`` when audio is present, ``"OFF"`` when not.
+
+    Returns None (unknown) when the value is missing rather than a misleading
+    "no signal".
+    """
+    if value is None:
+        return None
+    return value.strip().upper() not in ("OFF", "NONE", "", "0")
 
 
 async def async_discover(client: BlazeAmpClient) -> tuple[AmpInfo, list[OutputInfo]]:
@@ -172,10 +184,19 @@ class BlazeAmpCoordinator(DataUpdateCoordinator[AmpStatus]):
         }
         return AmpStatus(
             state=data.get(P_STATE, "UNKNOWN"),
-            signal_in=bool(to_bool(data.get(P_SIGNAL_IN))),
-            signal_out=bool(to_bool(data.get(P_SIGNAL_OUT))),
+            signal_in=_signal_present(data.get(P_SIGNAL_IN)),
+            signal_out=_signal_present(data.get(P_SIGNAL_OUT)),
             dante_clock=data.get(P_DANTE_CLOCK),
             sample_rate=to_int(data.get(P_DANTE_RATE)),
             dante_ip=data.get(P_DANTE_IP),
             outputs=outputs,
         )
+
+    def apply_optimistic_output(self, output: int, **fields: object) -> None:
+        """Reflect a just-issued output change immediately (no in-place mutation)."""
+        data = self.data
+        if data is None or output not in data.outputs:
+            return
+        new_outputs = dict(data.outputs)
+        new_outputs[output] = replace(new_outputs[output], **fields)
+        self.async_set_updated_data(replace(data, outputs=new_outputs))

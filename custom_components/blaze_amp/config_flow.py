@@ -16,7 +16,9 @@ def _schema(host: str = "", port: int = DEFAULT_PORT) -> vol.Schema:
     return vol.Schema(
         {
             vol.Required(CONF_HOST, default=host): str,
-            vol.Optional(CONF_PORT, default=port): int,
+            vol.Optional(CONF_PORT, default=port): vol.All(
+                int, vol.Range(min=1, max=65535)
+            ),
         }
     )
 
@@ -46,7 +48,7 @@ class BlazeAmpConfigFlow(ConfigFlow, domain=DOMAIN):
             port = user_input.get(CONF_PORT, DEFAULT_PORT)
             try:
                 serial, name = await _probe(host, port)
-            except BlazeAmpError:
+            except (BlazeAmpError, OSError):
                 errors["base"] = "cannot_connect"
             else:
                 await self.async_set_unique_id(serial)
@@ -72,7 +74,7 @@ class BlazeAmpConfigFlow(ConfigFlow, domain=DOMAIN):
             port = user_input.get(CONF_PORT, DEFAULT_PORT)
             try:
                 serial, _ = await _probe(host, port)
-            except BlazeAmpError:
+            except (BlazeAmpError, OSError):
                 errors["base"] = "cannot_connect"
             else:
                 await self.async_set_unique_id(serial)

@@ -47,21 +47,22 @@ async def async_setup_entry(hass: HomeAssistant, entry: BlazeAmpConfigEntry) -> 
         raise ConfigEntryNotReady(str(err)) from err
 
     coordinator = BlazeAmpCoordinator(hass, client, info, outputs)
-    try:
-        await coordinator.async_config_entry_first_refresh()
-    except Exception:
-        await client.async_close()
-        raise
 
     @callback
     def _on_clip() -> None:
-        if coordinator.data is not None:
-            coordinator.async_set_updated_data(coordinator.data)
+        # Clip flags are momentary and pushed off the poll cycle. Wake the clip
+        # entities to re-read the latch without resetting the poll timer or
+        # marking polled status data as freshly updated.
+        coordinator.async_update_listeners()
 
-    await client.async_start_clip_subscription(_on_clip)
-
-    entry.runtime_data = BlazeAmpRuntimeData(client=client, coordinator=coordinator)
-    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    try:
+        await coordinator.async_config_entry_first_refresh()
+        await client.async_start_clip_subscription(_on_clip)
+        entry.runtime_data = BlazeAmpRuntimeData(client=client, coordinator=coordinator)
+        await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    except Exception:
+        await client.async_close()
+        raise
     return True
 
 

@@ -69,6 +69,17 @@ def to_bool(value: str | None) -> bool | None:
     return None
 
 
+async def _close_writer(writer: asyncio.StreamWriter | None) -> None:
+    """Close a writer and await transport teardown, suppressing errors."""
+    if writer is None:
+        return
+    try:
+        writer.close()
+        await writer.wait_closed()
+    except Exception:  # noqa: BLE001 - best-effort teardown
+        pass
+
+
 def _parse_error(line: str) -> BlazeAmpCommandError:
     # ``#SET OUT-1.GAIN x|E104: Invalid Parameter Value`` -> code E104
     body = line[1:]
@@ -126,13 +137,9 @@ class BlazeAmpClient:
                 f"cannot connect to {self._host}:{self._port}: {err}"
             ) from err
 
-    def _drop_connection(self) -> None:
+    async def _drop_connection(self) -> None:
         writer, self._writer, self._reader = self._writer, None, None
-        if writer is not None:
-            try:
-                writer.close()
-            except Exception:  # noqa: BLE001 - best-effort teardown
-                pass
+        await _close_writer(writer)
 
     async def _exchange(
         self, commands: list[str]
@@ -172,8 +179,14 @@ class BlazeAmpClient:
                         errors.append(_parse_error(line))
                     # any other line (e.g. PONG) is ignored
             except (OSError, asyncio.TimeoutError) as err:
-                self._drop_connection()
+                await self._drop_connection()
                 raise BlazeAmpConnectionError(f"I/O error: {err}") from err
+            except (BlazeAmpConnectionError, asyncio.CancelledError):
+                # EOF mid-exchange or a cancelled read leaves the socket in an
+                # indeterminate state — discard it so the next call reconnects
+                # cleanly instead of consuming a stale reply.
+                await self._drop_connection()
+                raise
             return data, errors
 
     async def async_get(self, params: Iterable[str]) -> dict[str, str]:
@@ -259,7 +272,7 @@ class BlazeAmpClient:
                 raise
             except Exception as err:  # noqa: BLE001 - keep the watcher alive
                 _LOGGER.debug("clip subscription for %s dropped: %s", self._host, err)
-                self._close_sub_writer()
+                await self._close_sub_writer()
                 await asyncio.sleep(backoff)
                 backoff = min(backoff * 2, 30.0)
 
@@ -280,13 +293,9 @@ class BlazeAmpClient:
             if self._clip_callback is not None:
                 self._clip_callback()
 
-    def _close_sub_writer(self) -> None:
+    async def _close_sub_writer(self) -> None:
         writer, self._sub_writer = self._sub_writer, None
-        if writer is not None:
-            try:
-                writer.close()
-            except Exception:  # noqa: BLE001
-                pass
+        await _close_writer(writer)
 
     async def async_close(self) -> None:
         """Tear down both sockets and the subscription task."""
@@ -297,6 +306,6 @@ class BlazeAmpClient:
             except (asyncio.CancelledError, Exception):  # noqa: BLE001
                 pass
             self._sub_task = None
-        self._close_sub_writer()
+        await self._close_sub_writer()
         async with self._lock:
-            self._drop_connection()
+            await self._drop_connection()
