@@ -234,6 +234,12 @@ class BlazeAmpClient:
     async def async_set_output_mute(self, output: int, mute: bool) -> None:
         await self.async_set(f"OUT-{output}.MUTE", "1" if mute else "0")
 
+    async def async_set_zone_gain(self, zone: str, gain_db: float) -> None:
+        await self.async_set(f"ZONE-{zone}.GAIN", f"{gain_db:.2f}")
+
+    async def async_set_zone_mute(self, zone: str, mute: bool) -> None:
+        await self.async_set(f"ZONE-{zone}.MUTE", "1" if mute else "0")
+
     # -- clip subscription ----------------------------------------------
 
     def clip_active(self, output: int) -> bool:

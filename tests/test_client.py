@@ -178,3 +178,33 @@ def test_clip_subscription_ignores_signal_and_inputs():
     client._handle_sub_line("+OUT-3.DYN.SIGNAL -42.1")
     client._handle_sub_line("+IN-100.DYN.CLIP 1")
     assert client.clip_active(3) is False
+
+
+async def test_set_zone_gain_and_mute_wire_format(monkeypatch):
+    writer = _patch_conn(
+        monkeypatch, ["*SET ZONE-A.GAIN -12.50", "*SET ZONE-A.MUTE 1"]
+    )
+    client = BlazeAmpClient("h")
+    await client.async_set_zone_gain("A", -12.5)
+    await client.async_set_zone_mute("A", True)
+    assert writer.written == b"SET ZONE-A.GAIN -12.50\r\nSET ZONE-A.MUTE 1\r\n"
+
+
+async def test_set_zone_gain_gpio_locked_raises_e126(monkeypatch):
+    _patch_conn(
+        monkeypatch,
+        ["#SET ZONE-A.GAIN -3.00|E126: Volume is controlled by GPIO volume control."],
+    )
+    with pytest.raises(BlazeAmpCommandError) as exc:
+        await BlazeAmpClient("h").async_set_zone_gain("A", -3.0)
+    assert exc.value.code == "E126"
+
+
+def test_zone_state_lock_flags():
+    from custom_components.blaze_amp.pyblazeamp import ZoneState
+
+    assert ZoneState("A", gpio_vc=1).gain_locked is True
+    assert ZoneState("A", gpio_vc=0).gain_locked is False
+    assert ZoneState("A").gain_locked is False
+    assert ZoneState("A", mute_enable=False).mute_locked is True
+    assert ZoneState("A").mute_locked is False
