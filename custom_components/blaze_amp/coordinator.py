@@ -198,7 +198,16 @@ async def async_discover_zones(
             continue
         names = [regs.get(zone_name(x)) or f"Zone {x}" for x in group]
         zones.append(ZoneInfo(letter=group[0], letters=group, name=" + ".join(names)))
-    return zones
+
+    # Two groups with the same name would give indistinguishable entities;
+    # suffix the primary zone letter, as outputs get "(out n)".
+    counts: dict[str, int] = {}
+    for z in zones:
+        counts[z.name] = counts.get(z.name, 0) + 1
+    return [
+        replace(z, name=f"{z.name} (zone {z.letter})") if counts[z.name] > 1 else z
+        for z in zones
+    ]
 
 
 class BlazeAmpCoordinator(DataUpdateCoordinator[AmpStatus]):

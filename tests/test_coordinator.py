@@ -142,3 +142,16 @@ async def test_poll_includes_zone_state(setup_integration):
     assert zones["A"].gain_max == 0.0
     assert zones["A"].gain_locked is False
     assert zones["A"].mute_locked is False
+
+
+async def test_discover_zones_disambiguates_duplicate_names():
+    params = dict(FakeClient().params)
+    params["ZONE-G.NAME"] = "Kitchen SS Spkr"  # same name as zone E
+    client = FakeClient(params)
+    _, outputs = await async_discover(client)
+    zones = await async_discover_zones(client, outputs)
+    assert [z.name for z in zones] == [
+        "Kitchen Left + Kitchen Right",
+        "Kitchen SS Spkr (zone E)",
+        "Kitchen SS Spkr (zone G)",
+    ]
