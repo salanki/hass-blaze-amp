@@ -67,6 +67,26 @@ share the same command set.
 - **Origin (ProA)** amps are bridge-tied: only **odd** outputs carry gain; even
   outputs read `0.00` and must not be written.
 
+## Zones
+
+From the *Open API for Installers* (edition 2026.24.1); not yet all verified live.
+
+- `ZONE.COUNT` — number of zones. The PDF lists A–D (4-channel models); the
+  8-channel 1008D has A–H, so read this rather than assume.
+- `ZONE-x.GAIN` — float dB, Get/Set/Inc, documented range −80…0 (attenuation
+  only, unlike `OUT-n.GAIN`). Effective range is `[ZONE-x.GAIN_MIN,
+  ZONE-x.GAIN_MAX]` (both −80…0).
+- `ZONE-x.MUTE` — `0`/`1`. `ZONE-x.MUTE_ENABLE` — when `0`, a mute SET fails
+  with `E128 Mute disabled`.
+- `ZONE-x.GPIO_VC` — wall volume control assignment (`0` = none). When set,
+  `ZONE-x.GAIN` is read-only and a SET fails with `E126 Volume is controlled by
+  GPIO volume control`.
+- `ZONE-x.STEREO` — "stereo link zone with next zone" (A+B, C+D, …). Writes to
+  the second zone of a linked pair may fail with `E100 Channel is inactive
+  (stereo)` or `E126 Setting is not supported for non primary channel`.
+  **Unverified:** whether a write to the first zone is mirrored to the second.
+- `ZONE-x.DYN.SIGNAL` — subscription only (DYN topic).
+
 ## Metering (subscription only)
 
 - `<…>.DYN.SIGNAL` (dBFS) and `<…>.DYN.CLIP` (`0`/`1`) are **not pollable**
@@ -84,6 +104,9 @@ share the same command set.
 |---|---|
 | `E104` | Invalid parameter value |
 | `E109` | No setter for parameter (read-only) |
+| `E100` | Channel is inactive (stereo) |
 | `E119` | String too long / invalid subscribe leaf |
+| `E126` | Volume controlled by GPIO / not supported for non-primary channel |
+| `E128` | Mute disabled |
 | `Command Failed` | Unknown/unsupported parameter for `GET` |
 | `Command Not Recognized` | Unknown command verb |
