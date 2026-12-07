@@ -1,6 +1,10 @@
 from __future__ import annotations
 
-from custom_components.blaze_amp.coordinator import async_discover
+from custom_components.blaze_amp.coordinator import (
+    _group_zones,
+    async_discover,
+    async_discover_zones,
+)
 
 from .helpers import ORIGIN_PARAMS, FakeClient
 
@@ -67,3 +71,74 @@ async def test_setup_builds_status_snapshot(setup_integration):
     # Only active outputs are polled into the snapshot.
     assert set(status.outputs) == {1, 2, 3, 4, 5, 6, 7, 8}
     assert status.outputs[1].gain == -8.0
+
+
+def test_group_zones_pairs_and_singles():
+    assert _group_zones(list("ABCD"), {"A": True, "C": False}) == [
+        ("A", "B"),
+        ("C",),
+        ("D",),
+    ]
+
+
+def test_group_zones_both_flags_set():
+    # The amp may report STEREO=1 on both zones of a pair: still one A+B group,
+    # never chaining on into B+C.
+    assert _group_zones(list("ABCD"), {"A": True, "B": True}) == [
+        ("A", "B"),
+        ("C",),
+        ("D",),
+    ]
+
+
+def test_group_zones_last_zone_linked():
+    assert _group_zones(list("AB"), {"B": True}) == [("A",), ("B",)]
+
+
+async def test_discover_zones_blaze_groups_and_names():
+    client = FakeClient()
+    _, outputs = await async_discover(client)
+    zones = await async_discover_zones(client, outputs)
+    assert [(z.letter, z.letters, z.name) for z in zones] == [
+        ("A", ("A", "B"), "Kitchen Left + Kitchen Right"),
+        ("E", ("E",), "Kitchen SS Spkr"),
+        ("G", ("G",), "Wine Room"),
+    ]
+
+
+async def test_discover_zones_pair_with_default_named_partner():
+    params = dict(FakeClient().params)
+    params["ZONE-B.NAME"] = "Zone B"
+    params["OUT-4.SRC"] = "A"
+    client = FakeClient(params)
+    _, outputs = await async_discover(client)
+    zones = await async_discover_zones(client, outputs)
+    assert zones[0].name == "Kitchen Left + Zone B"
+
+
+async def test_discover_zones_without_zone_count():
+    params = dict(FakeClient().params)
+    del params["ZONE.COUNT"]
+    client = FakeClient(params)
+    _, outputs = await async_discover(client)
+    zones = await async_discover_zones(client, outputs)
+    assert [z.letter for z in zones] == ["A", "E", "G"]
+
+
+async def test_discover_zones_origin():
+    client = FakeClient(ORIGIN_PARAMS)
+    _, outputs = await async_discover(client)
+    zones = await async_discover_zones(client, outputs)
+    assert [(z.letters, z.name) for z in zones] == [(("A",), "Backyard")]
+
+
+async def test_poll_includes_zone_state(setup_integration):
+    entry, _ = await setup_integration()
+    zones = entry.runtime_data.coordinator.data.zones
+    assert set(zones) == {"A", "E", "G"}
+    assert zones["A"].gain == -20.0
+    assert zones["A"].mute is False
+    assert zones["A"].gain_min == -80.0
+    assert zones["A"].gain_max == 0.0
+    assert zones["A"].gain_locked is False
+    assert zones["A"].mute_locked is False

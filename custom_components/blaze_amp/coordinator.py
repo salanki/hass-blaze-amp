@@ -27,10 +27,19 @@ from .const import (
     P_STATE,
     P_VENDOR,
     P_WIFI_MAC,
+    P_ZONE_COUNT,
+    ZONE_LETTERS,
     out_gain,
     out_mute,
     out_src,
+    zone_gain,
+    zone_gain_max,
+    zone_gain_min,
+    zone_gpio_vc,
+    zone_mute,
+    zone_mute_enable,
     zone_name,
+    zone_stereo,
 )
 from .pyblazeamp import (
     AmpInfo,
@@ -39,6 +48,8 @@ from .pyblazeamp import (
     BlazeAmpConnectionError,
     OutputInfo,
     OutputState,
+    ZoneInfo,
+    ZoneState,
     to_bool,
     to_float,
     to_int,
@@ -138,6 +149,58 @@ def _disambiguate_names(outputs: list[OutputInfo]) -> None:
             object.__setattr__(o, "name", f"{o.name} (out {o.number})")
 
 
+def _group_zones(
+    letters: list[str], stereo: dict[str, bool]
+) -> list[tuple[str, ...]]:
+    """Group zones into stereo-linked pairs and standalone zones, in order.
+
+    ``ZONE-x.STEREO`` links a zone with the *next* zone. A zone already taken
+    as the second half of a pair is skipped, so an amp that reports
+    ``STEREO=1`` on both zones of a pair still yields one ``(A, B)`` group.
+    """
+    groups: list[tuple[str, ...]] = []
+    i = 0
+    while i < len(letters):
+        letter = letters[i]
+        if stereo.get(letter) and i + 1 < len(letters):
+            groups.append((letter, letters[i + 1]))
+            i += 2
+        else:
+            groups.append((letter,))
+            i += 1
+    return groups
+
+
+async def async_discover_zones(
+    client: BlazeAmpClient, outputs: list[OutputInfo]
+) -> list[ZoneInfo]:
+    """Discover the zones (or stereo-linked zone pairs) the active outputs use."""
+    count = to_int(await client.async_get_one(P_ZONE_COUNT))
+    if count is not None and count > 0:
+        letters = list(ZONE_LETTERS[:count])
+        regs = await client.async_get(
+            [zone_name(x) for x in letters] + [zone_stereo(x) for x in letters]
+        )
+    else:
+        # No ZONE.COUNT: probe every possible zone and keep the ones that exist.
+        regs = await client.async_get(
+            [zone_name(x) for x in ZONE_LETTERS]
+            + [zone_stereo(x) for x in ZONE_LETTERS]
+        )
+        letters = [x for x in ZONE_LETTERS if zone_name(x) in regs]
+
+    stereo = {x: bool(to_bool(regs.get(zone_stereo(x)))) for x in letters}
+    used = {o.zone for o in outputs if o.active and o.zone}
+
+    zones: list[ZoneInfo] = []
+    for group in _group_zones(letters, stereo):
+        if not used.intersection(group):
+            continue
+        names = [regs.get(zone_name(x)) or f"Zone {x}" for x in group]
+        zones.append(ZoneInfo(letter=group[0], letters=group, name=" + ".join(names)))
+    return zones
+
+
 class BlazeAmpCoordinator(DataUpdateCoordinator[AmpStatus]):
     """Polls amp state; owns the client and its clip subscription."""
 
@@ -147,6 +210,7 @@ class BlazeAmpCoordinator(DataUpdateCoordinator[AmpStatus]):
         client: BlazeAmpClient,
         info: AmpInfo,
         outputs: list[OutputInfo],
+        zones: list[ZoneInfo],
     ) -> None:
         super().__init__(
             hass,
@@ -158,17 +222,35 @@ class BlazeAmpCoordinator(DataUpdateCoordinator[AmpStatus]):
         self.info = info
         self.outputs = outputs
         self._exposed = [o for o in outputs if o.active]
+        self.zones = zones
 
     @property
     def exposed_outputs(self) -> list[OutputInfo]:
         """Active outputs that get gain/mute/clip entities."""
         return self._exposed
 
+    @property
+    def exposed_zones(self) -> list[ZoneInfo]:
+        """Zones (or stereo pairs) that get zone gain/mute entities."""
+        return self.zones
+
     async def _async_update_data(self) -> AmpStatus:
         params = [P_STATE, P_SIGNAL_IN, P_SIGNAL_OUT, P_DANTE_CLOCK, P_DANTE_RATE, P_DANTE_IP]
         for o in self._exposed:
             params.append(out_gain(o.number))
             params.append(out_mute(o.number))
+        for z in self.zones:
+            params.extend(
+                reg(z.letter)
+                for reg in (
+                    zone_gain,
+                    zone_mute,
+                    zone_gain_min,
+                    zone_gain_max,
+                    zone_gpio_vc,
+                    zone_mute_enable,
+                )
+            )
         try:
             data = await self.client.async_get(params)
         except BlazeAmpConnectionError as err:
@@ -182,6 +264,18 @@ class BlazeAmpCoordinator(DataUpdateCoordinator[AmpStatus]):
             )
             for o in self._exposed
         }
+        zones = {
+            z.letter: ZoneState(
+                letter=z.letter,
+                gain=to_float(data.get(zone_gain(z.letter))),
+                mute=to_bool(data.get(zone_mute(z.letter))),
+                gain_min=to_float(data.get(zone_gain_min(z.letter))),
+                gain_max=to_float(data.get(zone_gain_max(z.letter))),
+                gpio_vc=to_int(data.get(zone_gpio_vc(z.letter))),
+                mute_enable=to_bool(data.get(zone_mute_enable(z.letter))),
+            )
+            for z in self.zones
+        }
         return AmpStatus(
             state=data.get(P_STATE, "UNKNOWN"),
             signal_in=_signal_present(data.get(P_SIGNAL_IN)),
@@ -190,6 +284,7 @@ class BlazeAmpCoordinator(DataUpdateCoordinator[AmpStatus]):
             sample_rate=to_int(data.get(P_DANTE_RATE)),
             dante_ip=data.get(P_DANTE_IP),
             outputs=outputs,
+            zones=zones,
         )
 
     def apply_optimistic_output(self, output: int, **fields: object) -> None:
@@ -200,3 +295,12 @@ class BlazeAmpCoordinator(DataUpdateCoordinator[AmpStatus]):
         new_outputs = dict(data.outputs)
         new_outputs[output] = replace(new_outputs[output], **fields)
         self.async_set_updated_data(replace(data, outputs=new_outputs))
+
+    def apply_optimistic_zone(self, letter: str, **fields: object) -> None:
+        """Reflect a just-issued zone change immediately (no in-place mutation)."""
+        data = self.data
+        if data is None or letter not in data.zones:
+            return
+        new_zones = dict(data.zones)
+        new_zones[letter] = replace(new_zones[letter], **fields)
+        self.async_set_updated_data(replace(data, zones=new_zones))
