@@ -23,9 +23,21 @@ from custom_components.blaze_amp.const import (
     P_SERIAL,
     P_STATE,
     P_VENDOR,
+    zone_gain,
+    zone_gain_max,
+    zone_gain_min,
+    zone_gpio_vc,
+    zone_mute,
+    zone_mute_enable,
 )
-from custom_components.blaze_amp.coordinator import async_discover
-from custom_components.blaze_amp.pyblazeamp import DEFAULT_PORT, BlazeAmpClient
+from custom_components.blaze_amp.coordinator import async_discover, async_discover_zones
+from custom_components.blaze_amp.pyblazeamp import (
+    DEFAULT_PORT,
+    BlazeAmpClient,
+    to_bool,
+    to_float,
+    to_int,
+)
 
 pytestmark = [
     pytest.mark.live,
@@ -63,3 +75,37 @@ async def test_discovery_finds_outputs():
     assert info.api_version
     # At least one physical output channel should be present.
     assert len(outputs) >= 1
+
+
+async def test_zone_registers_readable():
+    client = _client()
+    try:
+        _, outputs = await async_discover(client)
+        zones = await async_discover_zones(client, outputs)
+        regs = {}
+        for z in zones:
+            regs[z.letter] = await client.async_get(
+                [
+                    zone_gain(z.letter),
+                    zone_gain_min(z.letter),
+                    zone_gain_max(z.letter),
+                    zone_mute(z.letter),
+                    zone_mute_enable(z.letter),
+                    zone_gpio_vc(z.letter),
+                ]
+            )
+    finally:
+        await client.async_close()
+    if not zones:
+        # Factory names on every zone: correctly no zone entities to check.
+        pytest.skip("no zone is used by a named output on this amp")
+    for z in zones:
+        r = regs[z.letter]
+        gain = to_float(r.get(zone_gain(z.letter)))
+        gmin = to_float(r.get(zone_gain_min(z.letter)))
+        gmax = to_float(r.get(zone_gain_max(z.letter)))
+        assert gain is not None and -80.0 <= gain <= 0.0, (z, r)
+        assert gmin is not None and gmax is not None and gmin <= gmax, (z, r)
+        assert to_bool(r.get(zone_mute(z.letter))) is not None, (z, r)
+        assert to_bool(r.get(zone_mute_enable(z.letter))) is not None, (z, r)
+        assert to_int(r.get(zone_gpio_vc(z.letter))) is not None, (z, r)

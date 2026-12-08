@@ -12,7 +12,7 @@ from .exceptions import (
     BlazeAmpConnectionError,
     BlazeAmpError,
 )
-from .models import AmpInfo, AmpStatus, OutputInfo, OutputState
+from .models import AmpInfo, AmpStatus, OutputInfo, OutputState, ZoneInfo, ZoneState
 
 __all__ = [
     "DEFAULT_PORT",
@@ -24,6 +24,8 @@ __all__ = [
     "BlazeAmpError",
     "OutputInfo",
     "OutputState",
+    "ZoneInfo",
+    "ZoneState",
     "to_bool",
     "to_float",
     "to_int",

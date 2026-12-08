@@ -44,11 +44,24 @@ Run once at setup:
    *active* when its zone has a customized (non-`Zone X`) name. Active outputs
    get gain/mute/clip entities; names come from the zone, disambiguated by
    channel when several outputs share a zone.
+4. `async_discover_zones` reads `ZONE.COUNT` (falling back to probing
+   `ZONE-A…H.NAME`), plus each zone's `NAME` and `STEREO`, and groups zones into
+   the fixed hardware pairs A/B, C/D, E/F, G/H when the pair's first zone has
+   `STEREO=1`. In the fallback, pairs are resolved before dropping zones the
+   probe missed, so a missing B never pairs A with C. Groups used by an active
+   output become `ZoneInfo`s keyed on the primary (first) zone, named by joining
+   with `" + "` the custom (non-default) names of the primary and of any
+   partner an active output is routed to (falling back to the primary's name).
+   Duplicate names get a `(zone X)` suffix.
+5. Batched GETs are chunked (20 per exchange) because the amp's TX queue
+   overflows beyond ~33 replies. `async_get` holds the command lock across all
+   chunks, so a SET can't land mid-poll and be overwritten by a stale value.
 
 ## Coordinator
 
 `local_polling`, ~10 s. Each cycle batch-reads `STATE`, `SIGNAL_IN/OUT`, Dante
-diagnostics, and per active output `GAIN`/`MUTE` into an `AmpStatus`. Connection
+diagnostics, per active output `GAIN`/`MUTE`, and per exposed zone (primary)
+`GAIN`/`MUTE`/`GAIN_MIN`/`GAIN_MAX`/`GPIO_VC`/`MUTE_ENABLE` into an `AmpStatus`. Connection
 errors map to `UpdateFailed`. Clip state is **not** in the polled snapshot — it's
 read live from the client's latch; the clip callback calls
 `async_set_updated_data` to push, and the regular poll clears expired latches.
@@ -58,7 +71,13 @@ read live from the client's latch; the clip callback calls
 - One device per amp (`identifiers={(DOMAIN, serial)}`, MAC connection).
 - Stable unique IDs: `{serial}_{key}` (e.g. `…_power`, `…_out_4_gain`).
 - Power is an amp-level `switch`. Gain is a per-output `number` (config category,
-  clamped). Mute is a per-output `switch`. Signal/clip are `binary_sensor`s;
+  clamped). Mute is a per-output `switch`.
+- Zone gain (`number`, config category) and zone mute (`switch`, a primary
+  control with no entity category) per zone group,
+  unique IDs `…_zone_<primary>_gain` / `…_zone_<primary>_mute`. The gain range
+  follows the zone's own limits. Locked zones (GPIO volume control, mute
+  disabled) still show state but reject writes; the amp's `E126`/`E128` map to
+  the same errors. Signal/clip are `binary_sensor`s;
   diagnostics are `sensor`s. Static identity lives in `DeviceInfo`, not sensors.
 - Control calls raise `HomeAssistantError` on failure (service-facing), distinct
   from polling's `UpdateFailed`.

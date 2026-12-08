@@ -27,10 +27,19 @@ from .const import (
     P_STATE,
     P_VENDOR,
     P_WIFI_MAC,
+    P_ZONE_COUNT,
+    ZONE_LETTERS,
     out_gain,
     out_mute,
     out_src,
+    zone_gain,
+    zone_gain_max,
+    zone_gain_min,
+    zone_gpio_vc,
+    zone_mute,
+    zone_mute_enable,
     zone_name,
+    zone_stereo,
 )
 from .pyblazeamp import (
     AmpInfo,
@@ -39,6 +48,8 @@ from .pyblazeamp import (
     BlazeAmpConnectionError,
     OutputInfo,
     OutputState,
+    ZoneInfo,
+    ZoneState,
     to_bool,
     to_float,
     to_int,
@@ -138,6 +149,106 @@ def _disambiguate_names(outputs: list[OutputInfo]) -> None:
             object.__setattr__(o, "name", f"{o.name} (out {o.number})")
 
 
+def _group_zones(
+    letters: list[str], stereo: dict[str, bool]
+) -> list[tuple[str, ...]]:
+    """Group zones into stereo-linked pairs and standalone zones, in order.
+
+    Stereo pairs are fixed in hardware: A/B, C/D, E/F, G/H (``STEREO`` exists
+    only on A, C, E and G on a live 4008). ``ZONE-x.STEREO`` on a pair's first
+    zone links it with its partner; it never links across pairs, so a missing
+    B can't make A pair with C, and ``STEREO=1`` on a second zone is ignored.
+    """
+    groups: list[tuple[str, ...]] = []
+    taken: set[str] = set()
+    for letter in letters:
+        if letter in taken:
+            continue
+        idx = ZONE_LETTERS.find(letter)
+        partner = (
+            ZONE_LETTERS[idx + 1]
+            if idx >= 0 and idx % 2 == 0 and idx + 1 < len(ZONE_LETTERS)
+            else None
+        )
+        if partner is not None and stereo.get(letter) and partner in letters:
+            groups.append((letter, partner))
+            taken.add(partner)
+        else:
+            groups.append((letter,))
+    return groups
+
+
+def _pair_name(
+    group: tuple[str, ...], names: dict[str, str], used: set[str]
+) -> str:
+    """Entity name for a zone or stereo pair.
+
+    Joins the custom names of the primary and of any partner that an exposed
+    output is routed to. On a live 4008 the linked partner is dormant (all
+    outputs point at the primary), and it may keep its default ``Zone X`` name
+    or an old custom label; either way it is left out. If no zone qualifies,
+    the primary's name is used.
+    """
+    resolved = [names.get(x) or f"Zone {x}" for x in group]
+    custom = [
+        n
+        for x, n in zip(group, resolved, strict=True)
+        if not _is_default_zone_name(x, n) and (x == group[0] or x in used)
+    ]
+    return " + ".join(custom) if custom else resolved[0]
+
+
+async def async_discover_zones(
+    client: BlazeAmpClient, outputs: list[OutputInfo]
+) -> list[ZoneInfo]:
+    """Discover the zones (or stereo-linked zone pairs) the active outputs use."""
+    count = to_int(await client.async_get_one(P_ZONE_COUNT))
+    if count is not None and count > 0:
+        letters = list(ZONE_LETTERS[:count])
+        regs = await client.async_get(
+            [zone_name(x) for x in letters] + [zone_stereo(x) for x in letters]
+        )
+        stereo = {x: bool(to_bool(regs.get(zone_stereo(x)))) for x in letters}
+        groups = _group_zones(letters, stereo)
+    else:
+        # No ZONE.COUNT: probe every possible zone. Resolve the fixed hardware
+        # pairs first, then keep groups whose primary answered, so a zone the
+        # probe missed can't shift the pairing.
+        regs = await client.async_get(
+            [zone_name(x) for x in ZONE_LETTERS]
+            + [zone_stereo(x) for x in ZONE_LETTERS]
+        )
+        stereo = {x: bool(to_bool(regs.get(zone_stereo(x)))) for x in ZONE_LETTERS}
+        groups = [
+            g
+            for g in _group_zones(list(ZONE_LETTERS), stereo)
+            if zone_name(g[0]) in regs
+        ]
+
+    used = {o.zone for o in outputs if o.active and o.zone}
+
+    zones: list[ZoneInfo] = []
+    for group in groups:
+        if not used.intersection(group):
+            continue
+        names = {x: regs[zone_name(x)] for x in group if zone_name(x) in regs}
+        zones.append(
+            ZoneInfo(
+                letter=group[0], letters=group, name=_pair_name(group, names, used)
+            )
+        )
+
+    # Two groups with the same name would give indistinguishable entities;
+    # suffix the primary zone letter, as outputs get "(out n)".
+    counts: dict[str, int] = {}
+    for z in zones:
+        counts[z.name] = counts.get(z.name, 0) + 1
+    return [
+        replace(z, name=f"{z.name} (zone {z.letter})") if counts[z.name] > 1 else z
+        for z in zones
+    ]
+
+
 class BlazeAmpCoordinator(DataUpdateCoordinator[AmpStatus]):
     """Polls amp state; owns the client and its clip subscription."""
 
@@ -147,6 +258,7 @@ class BlazeAmpCoordinator(DataUpdateCoordinator[AmpStatus]):
         client: BlazeAmpClient,
         info: AmpInfo,
         outputs: list[OutputInfo],
+        zones: list[ZoneInfo],
     ) -> None:
         super().__init__(
             hass,
@@ -158,17 +270,35 @@ class BlazeAmpCoordinator(DataUpdateCoordinator[AmpStatus]):
         self.info = info
         self.outputs = outputs
         self._exposed = [o for o in outputs if o.active]
+        self.zones = zones
 
     @property
     def exposed_outputs(self) -> list[OutputInfo]:
         """Active outputs that get gain/mute/clip entities."""
         return self._exposed
 
+    @property
+    def exposed_zones(self) -> list[ZoneInfo]:
+        """Zones (or stereo pairs) that get zone gain/mute entities."""
+        return self.zones
+
     async def _async_update_data(self) -> AmpStatus:
         params = [P_STATE, P_SIGNAL_IN, P_SIGNAL_OUT, P_DANTE_CLOCK, P_DANTE_RATE, P_DANTE_IP]
         for o in self._exposed:
             params.append(out_gain(o.number))
             params.append(out_mute(o.number))
+        for z in self.zones:
+            params.extend(
+                reg(z.letter)
+                for reg in (
+                    zone_gain,
+                    zone_mute,
+                    zone_gain_min,
+                    zone_gain_max,
+                    zone_gpio_vc,
+                    zone_mute_enable,
+                )
+            )
         try:
             data = await self.client.async_get(params)
         except BlazeAmpConnectionError as err:
@@ -182,6 +312,18 @@ class BlazeAmpCoordinator(DataUpdateCoordinator[AmpStatus]):
             )
             for o in self._exposed
         }
+        zones = {
+            z.letter: ZoneState(
+                letter=z.letter,
+                gain=to_float(data.get(zone_gain(z.letter))),
+                mute=to_bool(data.get(zone_mute(z.letter))),
+                gain_min=to_float(data.get(zone_gain_min(z.letter))),
+                gain_max=to_float(data.get(zone_gain_max(z.letter))),
+                gpio_vc=to_int(data.get(zone_gpio_vc(z.letter))),
+                mute_enable=to_bool(data.get(zone_mute_enable(z.letter))),
+            )
+            for z in self.zones
+        }
         return AmpStatus(
             state=data.get(P_STATE, "UNKNOWN"),
             signal_in=_signal_present(data.get(P_SIGNAL_IN)),
@@ -190,6 +332,7 @@ class BlazeAmpCoordinator(DataUpdateCoordinator[AmpStatus]):
             sample_rate=to_int(data.get(P_DANTE_RATE)),
             dante_ip=data.get(P_DANTE_IP),
             outputs=outputs,
+            zones=zones,
         )
 
     def apply_optimistic_output(self, output: int, **fields: object) -> None:
@@ -200,3 +343,12 @@ class BlazeAmpCoordinator(DataUpdateCoordinator[AmpStatus]):
         new_outputs = dict(data.outputs)
         new_outputs[output] = replace(new_outputs[output], **fields)
         self.async_set_updated_data(replace(data, outputs=new_outputs))
+
+    def apply_optimistic_zone(self, letter: str, **fields: object) -> None:
+        """Reflect a just-issued zone change immediately (no in-place mutation)."""
+        data = self.data
+        if data is None or letter not in data.zones:
+            return
+        new_zones = dict(data.zones)
+        new_zones[letter] = replace(new_zones[letter], **fields)
+        self.async_set_updated_data(replace(data, zones=new_zones))
