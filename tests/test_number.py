@@ -64,8 +64,8 @@ async def test_zone_gain_entity_name_value_and_set(hass, setup_integration):
     await _set(hass, eid, -10.0)
     assert ("ZONE-A.GAIN", "-10.00") in client.sets
     assert float(hass.states.get(eid).state) == -10.0
-    # Zone gain is the room volume: a primary control, not a config setting.
-    assert er.async_get(hass).async_get(eid).entity_category is None
+    # Zone gain sits under Configuration (user's choice); zone mute is a control.
+    assert er.async_get(hass).async_get(eid).entity_category == EntityCategory.CONFIG
     # The secondary zone of a stereo pair gets no entity of its own.
     assert _zone_gain_eid(hass, "b") is None
 
