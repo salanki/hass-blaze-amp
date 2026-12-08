@@ -123,6 +123,7 @@ async def async_discover(client: BlazeAmpClient) -> tuple[AmpInfo, list[OutputIn
 
     modes = await client.async_get([out_mode(n) for n in channels if n % 2 == 1])
     bridged = _bridged_partners(channels, modes)
+    takes_over = {primary: partner for partner, primary in bridged.items()}
 
     outputs: list[OutputInfo] = []
     for n in channels:
@@ -142,6 +143,7 @@ async def async_discover(client: BlazeAmpClient) -> tuple[AmpInfo, list[OutputIn
                 name=display or f"Output {n}",
                 active=active,
                 bridged_to=bridged.get(n),
+                takes_over=takes_over.get(n),
             )
         )
 
@@ -153,14 +155,16 @@ def _bridged_partners(channels: list[int], modes: dict[str, str]) -> dict[int, i
     """Map each output taken over by its partner to that partner's number.
 
     An odd (primary) output in a two-channel mode (BTL / 70V / 100V) takes over
-    the next channel. Even outputs are never primaries, whatever they report,
-    and firmware without ``OUTPUT_MODE`` pairs nothing.
+    the next channel. The primary's mode alone confirms that, so the partner
+    is included even if it didn't answer the gain probe. Even outputs are never
+    primaries, whatever they report, and firmware without ``OUTPUT_MODE``
+    pairs nothing.
     """
     return {
         n + 1: n
         for n in channels
         if n % 2 == 1
-        and n + 1 in channels
+        and n + 1 <= MAX_OUTPUTS
         and (modes.get(out_mode(n)) or "").strip().upper() in PAIRED_OUTPUT_MODES
     }
 
@@ -272,6 +276,37 @@ async def async_discover_zones(
     return [
         replace(z, name=f"{z.name} (zone {z.letter})") if counts[z.name] > 1 else z
         for z in zones
+    ]
+
+
+async def async_zones_lost_to_bridges(
+    client: BlazeAmpClient, outputs: list[OutputInfo], zones: list[ZoneInfo]
+) -> list[str]:
+    """Primary letters of zones dropped only because their outputs are bridged.
+
+    A bridged partner would have been active (its zone has a custom name), so
+    before the bridge its zone had gain/mute entities. Re-run zone discovery
+    with those partners counted as active; any zone that only appears then
+    lost its last active output to a confirmed bridge. Zones still served by
+    another output are in ``zones`` and are never returned.
+    """
+    partners = {
+        o.number
+        for o in outputs
+        if o.bridged_to is not None
+        and o.zone
+        and not _is_default_zone_name(o.zone, o.zone_name)
+    }
+    if not partners:
+        return []
+    as_before = [
+        replace(o, active=True) if o.number in partners else o for o in outputs
+    ]
+    kept = {z.letter for z in zones}
+    return [
+        z.letter
+        for z in await async_discover_zones(client, as_before)
+        if z.letter not in kept
     ]
 
 

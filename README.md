@@ -45,7 +45,8 @@ exposed; Origin (ProA) amplifiers are bridge-tied, so only odd output channels
 are exposed. On a Blaze amp, an output set to a two-channel mode (**Bridge**,
 **Hi-Z 70V** or **Hi-Z 100V**) takes over the next channel, so that partner
 output gets no entities; ones created before it was bridged are removed when the
-integration loads. Changing an output mode on the amp needs an integration
+integration loads, along with the zone controls of a zone that output was the
+last one feeding. Changing an output mode on the amp needs an integration
 reload to show up.
 
 Zone gain/mute are created for each zone that an exposed output is assigned to.

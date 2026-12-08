@@ -42,7 +42,9 @@ class OutputInfo:
 
     ``bridged_to`` is set when this channel is driven by the previous (odd)
     output in a two-channel mode (BTL / 70V / 100V); such an output is never
-    active.
+    active. ``takes_over`` is the reverse, on that odd output: the partner
+    channel it drives, known from its own mode even if the partner didn't
+    answer discovery.
     """
 
     number: int
@@ -51,6 +53,7 @@ class OutputInfo:
     name: str
     active: bool
     bridged_to: int | None = None
+    takes_over: int | None = None
 
 
 @dataclass

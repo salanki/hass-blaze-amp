@@ -45,9 +45,12 @@ Run once at setup:
    get gain/mute/clip entities; names come from the zone, disambiguated by
    channel when several outputs share a zone.
 4. Read `OUT-n.OUTPUT_MODE` for odd channels. `BTL`, `70V` or `100V` takes over
-   channel n+1: that output is marked `bridged_to=n`, is never active, and any
-   gain/mute/clip entities the registry still holds for it are removed before
-   the platforms set up.
+   channel n+1: output n records `takes_over=n+1` (confirmed by its own mode,
+   even if n+1 didn't answer the gain probe), and n+1, if discovered, is marked
+   `bridged_to=n` and is never active. Before the platforms set up, the
+   registry drops any gain/mute/clip entities of n+1, plus the zone gain/mute
+   of any zone whose last active output was such a partner
+   (`async_zones_lost_to_bridges`; zones still served elsewhere are kept).
 5. `async_discover_zones` reads `ZONE.COUNT` (falling back to probing
    `ZONE-A…H.NAME`), plus each zone's `NAME` and `STEREO`, and groups zones into
    the fixed hardware pairs A/B, C/D, E/F, G/H when the pair's first zone has
