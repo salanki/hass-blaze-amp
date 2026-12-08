@@ -171,6 +171,22 @@ def _group_zones(
     return groups
 
 
+def _pair_name(group: tuple[str, ...], names: dict[str, str]) -> str:
+    """Entity name for a zone or stereo pair.
+
+    Zones in a pair that still carry their default ``Zone X`` name are left
+    out: on a live 4008 the linked partner is dormant (all outputs point at the
+    primary) and keeps its default name. If every zone is default-named, the
+    primary's name is used.
+    """
+    resolved = [names.get(x) or f"Zone {x}" for x in group]
+    custom = [
+        n for x, n in zip(group, resolved, strict=True)
+        if not _is_default_zone_name(x, n)
+    ]
+    return " + ".join(custom) if custom else resolved[0]
+
+
 async def async_discover_zones(
     client: BlazeAmpClient, outputs: list[OutputInfo]
 ) -> list[ZoneInfo]:
@@ -196,8 +212,10 @@ async def async_discover_zones(
     for group in _group_zones(letters, stereo):
         if not used.intersection(group):
             continue
-        names = [regs.get(zone_name(x)) or f"Zone {x}" for x in group]
-        zones.append(ZoneInfo(letter=group[0], letters=group, name=" + ".join(names)))
+        names = {x: regs[zone_name(x)] for x in group if zone_name(x) in regs}
+        zones.append(
+            ZoneInfo(letter=group[0], letters=group, name=_pair_name(group, names))
+        )
 
     # Two groups with the same name would give indistinguishable entities;
     # suffix the primary zone letter, as outputs get "(out n)".

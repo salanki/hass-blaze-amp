@@ -113,7 +113,9 @@ async def test_discover_zones_pair_with_default_named_partner():
     client = FakeClient(params)
     _, outputs = await async_discover(client)
     zones = await async_discover_zones(client, outputs)
-    assert zones[0].name == "Kitchen Left + Zone B"
+    # Live 4008: the linked partner is dormant and keeps its default name, so
+    # it is left out of the entity name.
+    assert zones[0].name == "Kitchen Left"
 
 
 async def test_discover_zones_without_zone_count():
@@ -155,3 +157,17 @@ async def test_discover_zones_disambiguates_duplicate_names():
         "Kitchen SS Spkr (zone E)",
         "Kitchen SS Spkr (zone G)",
     ]
+
+
+def test_pair_name_rules():
+    from custom_components.blaze_amp.coordinator import _pair_name
+
+    assert _pair_name(("A", "B"), {"A": "Kitchen Left", "B": "Zone B"}) == "Kitchen Left"
+    assert (
+        _pair_name(("A", "B"), {"A": "Kitchen Left", "B": "Kitchen Right"})
+        == "Kitchen Left + Kitchen Right"
+    )
+    assert _pair_name(("A", "B"), {"A": "Zone A", "B": "Kitchen Right"}) == "Kitchen Right"
+    assert _pair_name(("A", "B"), {"A": "Zone A", "B": "Zone B"}) == "Zone A"
+    assert _pair_name(("A", "B"), {}) == "Zone A"
+    assert _pair_name(("E",), {"E": "Patio"}) == "Patio"
