@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import pytest
-from homeassistant.const import STATE_OFF, STATE_ON, EntityCategory
+from homeassistant.const import STATE_OFF, STATE_ON
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 
@@ -87,7 +87,7 @@ async def test_zone_mute_switch_toggles(hass, setup_integration):
     assert st.attributes["friendly_name"].endswith(
         "Kitchen Left + Kitchen Right zone mute"
     )
-    assert er.async_get(hass).async_get(eid).entity_category == EntityCategory.CONFIG
+    assert er.async_get(hass).async_get(eid).entity_category is None  # Controls
 
     await _switch(hass, "turn_on", eid)
     assert ("ZONE-A.MUTE", "1") in client.sets

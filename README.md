@@ -33,8 +33,8 @@ mute, and signal/clip monitoring — not the upstream playback.
 | Power | `switch` | Amp-level `POWER_ON`/`POWER_OFF` |
 | `<zone>` gain | `number` | `OUT-n.GAIN`, dB, slider (config) |
 | `<zone>` mute | `switch` | `OUT-n.MUTE` |
-| `<zone>` zone gain | `number` | `ZONE-x.GAIN`, dB, slider bounded by the zone's `GAIN_MIN`/`GAIN_MAX` (config) |
-| `<zone>` zone mute | `switch` | `ZONE-x.MUTE` (config) |
+| `<zone>` zone gain | `number` | `ZONE-x.GAIN`, dB, slider bounded by the zone's `GAIN_MIN`/`GAIN_MAX` (control) |
+| `<zone>` zone mute | `switch` | `ZONE-x.MUTE` (control) |
 | Input/Output signal | `binary_sensor` | `SYSTEM.STATUS.SIGNAL_IN/OUT` |
 | `<zone>` recent clip | `binary_sensor` | latched from `DYN.CLIP` subscription |
 | Power state / Dante clock / Sample rate / Dante IP | `sensor` | diagnostic |

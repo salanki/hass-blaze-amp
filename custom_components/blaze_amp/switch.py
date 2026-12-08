@@ -6,7 +6,6 @@ from dataclasses import replace
 from typing import Any
 
 from homeassistant.components.switch import SwitchDeviceClass, SwitchEntity
-from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -116,7 +115,6 @@ class BlazeAmpZoneMuteSwitch(BlazeAmpEntity, SwitchEntity):
     """
 
     _attr_device_class = SwitchDeviceClass.SWITCH
-    _attr_entity_category = EntityCategory.CONFIG
     _attr_icon = "mdi:volume-mute"
 
     def __init__(self, coordinator: BlazeAmpCoordinator, zone: ZoneInfo) -> None:

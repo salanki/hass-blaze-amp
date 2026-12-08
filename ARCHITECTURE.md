@@ -69,7 +69,8 @@ read live from the client's latch; the clip callback calls
 - Stable unique IDs: `{serial}_{key}` (e.g. `…_power`, `…_out_4_gain`).
 - Power is an amp-level `switch`. Gain is a per-output `number` (config category,
   clamped). Mute is a per-output `switch`.
-- Zone gain (`number`) and zone mute (`switch`) per zone group, config category,
+- Zone gain (`number`) and zone mute (`switch`) per zone group, shown as primary
+  controls (no entity category — zone gain is the room volume),
   unique IDs `…_zone_<primary>_gain` / `…_zone_<primary>_mute`. The gain range
   follows the zone's own limits. Locked zones (GPIO volume control, mute
   disabled) still show state but reject writes; the amp's `E126`/`E128` map to

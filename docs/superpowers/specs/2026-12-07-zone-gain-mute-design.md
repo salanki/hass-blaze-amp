@@ -98,8 +98,10 @@ For each exposed group, poll the **primary** zone's `GAIN`, `MUTE`,
 
 | Entity | Domain | unique_id | Name | Category | Default |
 |---|---|---|---|---|---|
-| Zone gain | `number` (slider, dB, 0.5 step) | `{serial}_zone_{a}_gain` | `<group name> zone gain` | Configuration | enabled |
-| Zone mute | `switch` | `{serial}_zone_{a}_mute` | `<group name> zone mute` | Configuration | enabled |
+| Zone gain | `number` (slider, dB, 0.5 step) | `{serial}_zone_{a}_gain` | `<group name> zone gain` | Controls | enabled |
+| Zone mute | `switch` | `{serial}_zone_{a}_mute` | `<group name> zone mute` | Controls | enabled |
+
+*Amended 2026-12-07 after trying it in Home Assistant: moved from Configuration to Controls at the user's request.*
 
 - Gain min/max = the zone's polled `GAIN_MIN`/`GAIN_MAX` (fallback −80/0).
   Values are clamped before writing.

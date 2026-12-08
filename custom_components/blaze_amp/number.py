@@ -86,7 +86,6 @@ class BlazeAmpZoneGainNumber(BlazeAmpEntity, NumberEntity):
     _attr_mode = NumberMode.SLIDER
     _attr_native_step = GAIN_STEP
     _attr_native_unit_of_measurement = UnitOfSoundPressure.DECIBEL
-    _attr_entity_category = EntityCategory.CONFIG
     _attr_icon = "mdi:volume-high"
 
     def __init__(self, coordinator: BlazeAmpCoordinator, zone: ZoneInfo) -> None:
