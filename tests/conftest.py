@@ -64,7 +64,7 @@ def fake_client() -> FakeClient:
 def setup_integration(hass, enable_custom_integrations, monkeypatch):
     """Set up the integration backed by a FakeClient; returns (entry, client)."""
 
-    async def _setup(params: dict[str, str] | None = None):
+    async def _setup(params: dict[str, str] | None = None, before_setup=None):
         client = FakeClient(params)
         monkeypatch.setattr(
             "custom_components.blaze_amp.BlazeAmpClient",
@@ -77,6 +77,8 @@ def setup_integration(hass, enable_custom_integrations, monkeypatch):
             title="Amp",
         )
         entry.add_to_hass(hass)
+        if before_setup is not None:
+            before_setup(entry)
         await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
         return entry, client

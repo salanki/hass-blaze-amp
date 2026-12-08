@@ -20,7 +20,8 @@ make check        # lint + test (CI gate)
   correlation, `SET` error → `BlazeAmpCommandError(code=…)`, power verbs, PING,
   and clip-subscription latching/filtering. Uses a fake `asyncio` stream.
 - `test_coordinator.py` — discovery (active-output detection, zone naming +
-  disambiguation, Origin odd-only), zone grouping (stereo pairs, both-flags,
+  disambiguation, Origin odd-only, bridged / Hi-Z partner outputs and removal
+  of their stale entities), zone grouping (stereo pairs, both-flags,
   last-zone link, missing `ZONE.COUNT`), and the polled `AmpStatus` snapshot
   including zone state.
 - `test_config_flow.py` — user flow, `cannot_connect`, duplicate-serial abort.

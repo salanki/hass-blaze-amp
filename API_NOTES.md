@@ -74,6 +74,12 @@ PowerZone Connect 4008 (firmware 2026.32.0) on 2026-12-07.
   outputs can share one zone (paralleled channels).
 - **Origin (ProA)** amps are bridge-tied: only **odd** outputs carry gain; even
   outputs read `0.00` and must not be written.
+- `OUT-n.OUTPUT_MODE` — `OFF`, `4R` (read-only), `8R`, `70V`, `100V`, `BTL`. The
+  two-channel modes (`70V`, `100V`, `BTL`) are set on the odd (primary) channel
+  and take over the next one. Verified live on a PZC 4008 (fw 2026.32.0) with
+  `OUT-3` in `BTL`: `OUT-4` still reports its own stale settings (`8R`, gain,
+  mute, `SRC`) and the web UI greys it out as controlled by output 3. Changing
+  them has no audible effect.
 
 ## Zones
 
