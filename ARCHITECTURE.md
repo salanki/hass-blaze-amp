@@ -48,7 +48,11 @@ Run once at setup:
    `ZONE-A…H.NAME`), plus each zone's `NAME` and `STEREO`, and groups zones into
    stereo-linked pairs (a zone with `STEREO=1` takes the next zone; an already
    paired zone is skipped). Groups used by an active output become `ZoneInfo`s
-   named `"<name 1> + <name 2>"`, keyed on the primary (first) zone.
+   named by joining the custom (non-default) zone names with `" + "` (falling
+   back to the primary's name), keyed on the primary (first) zone. Duplicate
+   names get a `(zone X)` suffix.
+5. Batched GETs are chunked (20 per exchange) because the amp's TX queue
+   overflows beyond ~33 replies.
 
 ## Coordinator
 

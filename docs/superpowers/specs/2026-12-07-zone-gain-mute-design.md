@@ -72,8 +72,11 @@ left/right pair, can be turned down or muted in one action.
    pair `(primary, secondary)`; otherwise the zone stands alone.
 4. A group is **exposed** when any active output's `SRC` is one of its letters.
 5. Group name: the zone names joined with `" + "` (e.g. `Kitchen Left +
-   Kitchen Right`); default names stay as-is (`Zone C + Zone D`). Names are
-   disambiguated if two groups collide (unlikely).
+   Kitchen Right`), leaving out zones that still carry their default `Zone X`
+   name; if all are default, the primary's name. *(Amended 2026-12-07 after the
+   live check: the linked partner is dormant and default-named, so
+   `Zone A (CA Room) + Zone B` became `Zone A (CA Room)` — user's choice.)*
+   Names are disambiguated with `(zone X)` if two groups collide.
 6. Model: `ZoneInfo(letter, letters, name)` (frozen), where `letter` is the
    primary and `letters` is `("A",)` or `("A", "B")`.
 
@@ -86,9 +89,9 @@ For each exposed group, poll the **primary** zone's `GAIN`, `MUTE`,
 ### Writes
 
 - Client: `async_set_zone_gain(letter, db)`, `async_set_zone_mute(letter, bool)`.
-- Writes go to the **primary** zone only. *To verify live:* whether the amp
-  mirrors that to the secondary. If it doesn't, write both (secondary errors
-  `E100`/`E126` are ignored). The plan includes a hardware check for this.
+- Writes go to the **primary** zone only. *Verified live 2026-12-07:* the amp
+  applies a primary write to the whole linked zone and rejects writes to the
+  secondary with `E100`, so writing both is neither needed nor possible.
 - Optimistic update after a successful write, like the output entities.
 
 ### Entities

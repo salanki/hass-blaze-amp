@@ -2,11 +2,18 @@
 
 Reverse-engineered and verified live against a Blaze PowerZone Connect 1008D
 (firmware 1.8.2) and an Origin ProA1200.2D. Both report `API_VERSION "1.5"` and
-share the same command set.
+share the same command set. Zone behaviour (below) was verified live on a
+PowerZone Connect 4008 (firmware 2026.32.0) on 2026-12-07.
 
 ## Transport
 
-- **TCP**, port **7621**, lines terminated with `\r\n`.
+- **TCP**, port **7621**. Send lines terminated with `\r\n`; the 4008 on
+  firmware 2026.32.0 replies with bare `\n`, so read up to `\n`.
+- **Batch limit:** the amp's transmit queue overflows when one batch needs more
+  than ~33 replies (verified on the 4008: N=30 GETs fine, N=40 returns 33 acks
+  then `#E0: TXQueue Overflow - Messages dropped`, and the rest never arrive).
+  The client sends batched GETs in chunks of 20 and treats `#E0 … TXQueue
+  Overflow` as a connection error.
 - Also exposed over WebSocket (`ws://<ip>/ws`) and JSON-RPC (`http://<ip>/jrpc`,
   used by the official app for Wi-Fi/firmware). This integration uses raw TCP.
 - The amp accepts **multiple simultaneous TCP clients** (verified: a long-lived
@@ -69,10 +76,11 @@ share the same command set.
 
 ## Zones
 
-From the *Open API for Installers* (edition 2026.24.1); not yet all verified live.
+From the *Open API for Installers* (edition 2026.24.1), checked live on a
+PowerZone Connect 4008 (fw 2026.32.0) where noted.
 
 - `ZONE.COUNT` — number of zones. The PDF lists A–D (4-channel models); the
-  8-channel 1008D has A–H, so read this rather than assume.
+  4008 reports `8` (A–H), so read this rather than assume. *(live)*
 - `ZONE-x.GAIN` — float dB, Get/Set/Inc, documented range −80…0 (attenuation
   only, unlike `OUT-n.GAIN`). Effective range is `[ZONE-x.GAIN_MIN,
   ZONE-x.GAIN_MAX]` (both −80…0).
@@ -81,10 +89,17 @@ From the *Open API for Installers* (edition 2026.24.1); not yet all verified liv
 - `ZONE-x.GPIO_VC` — wall volume control assignment (`0` = none). When set,
   `ZONE-x.GAIN` is read-only and a SET fails with `E126 Volume is controlled by
   GPIO volume control`.
-- `ZONE-x.STEREO` — "stereo link zone with next zone" (A+B, C+D, …). Writes to
-  the second zone of a linked pair may fail with `E100 Channel is inactive
-  (stereo)` or `E126 Setting is not supported for non primary channel`.
-  **Unverified:** whether a write to the first zone is mirrored to the second.
+- `ZONE-x.STEREO` — "stereo link zone with next zone". *(live)* Only odd zones
+  (A, C, E, G) have it; `GET ZONE-B.STEREO` → `E107 Unknown Parameter`. So pairs
+  are A+B, C+D, E+F, G+H.
+- **Linked pairs** *(live)*: every output of a linked pair has `OUT-n.SRC` set to
+  the **primary** letter (e.g. outputs 1–4 all `"A"`); nothing points at the
+  secondary. The secondary keeps stale registers (gain `-40.00`, its old source,
+  default `Zone B` name) and rejects writes: `SET ZONE-B.GAIN` / `SET
+  ZONE-B.MUTE` → `E100 Channel is inactive (stereo)`. Writing the primary
+  (`SET ZONE-A.GAIN -6.00`, `SET ZONE-A.MUTE 1`) is applied to the whole linked
+  zone, as confirmed in the amp's web interface. The secondary's registers do
+  not follow (`ZONE-B.GAIN` stayed `-40.00`).
 - `ZONE-x.DYN.SIGNAL` — subscription only (DYN topic).
 
 ## Metering (subscription only)
