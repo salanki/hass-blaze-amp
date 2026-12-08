@@ -37,7 +37,11 @@ mute, and signal/clip monitoring — not the upstream playback.
 Power is an amplifier-level capability, so it is a single **switch**, while gain,
 mute, and clip are per output. Only outputs assigned to a *named* zone are
 exposed; Origin (ProA) amplifiers are bridge-tied, so only odd output channels
-are exposed.
+are exposed. On a Blaze amp, an output set to a two-channel mode (**Bridge**,
+**Hi-Z 70V** or **Hi-Z 100V**) takes over the next channel, so that partner
+output gets no entities; ones created before it was bridged are removed when the
+integration loads. Changing an output mode on the amp needs an integration
+reload to show up.
 
 ## Installation
 

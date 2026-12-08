@@ -27,7 +27,9 @@ from .const import (
     P_STATE,
     P_VENDOR,
     P_WIFI_MAC,
+    PAIRED_OUTPUT_MODES,
     out_gain,
+    out_mode,
     out_mute,
     out_src,
     zone_name,
@@ -108,11 +110,24 @@ async def async_discover(client: BlazeAmpClient) -> tuple[AmpInfo, list[OutputIn
     letters = sorted({srcs[out_src(n)] for n in channels if out_src(n) in srcs})
     zone_names = await client.async_get([zone_name(letter) for letter in letters])
 
+    # An odd output in a two-channel mode (BTL / 70V / 100V) takes over the
+    # next channel. Firmware without OUTPUT_MODE simply pairs nothing.
+    modes = await client.async_get([out_mode(n) for n in channels if n % 2 == 1])
+    bridged = {
+        n + 1: n
+        for n in channels
+        if (modes.get(out_mode(n)) or "").strip().upper() in PAIRED_OUTPUT_MODES
+    }
+
     outputs: list[OutputInfo] = []
     for n in channels:
         letter = srcs.get(out_src(n))
         zname = zone_names.get(zone_name(letter)) if letter else None
-        active = letter is not None and not _is_default_zone_name(letter, zname)
+        active = (
+            letter is not None
+            and not _is_default_zone_name(letter, zname)
+            and n not in bridged
+        )
         display = zname if active else f"Output {n}"
         outputs.append(
             OutputInfo(
@@ -121,6 +136,7 @@ async def async_discover(client: BlazeAmpClient) -> tuple[AmpInfo, list[OutputIn
                 zone_name=zname,
                 name=display or f"Output {n}",
                 active=active,
+                bridged_to=bridged.get(n),
             )
         )
 

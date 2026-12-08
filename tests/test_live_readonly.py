@@ -53,6 +53,15 @@ async def test_identity_and_state_readable():
     assert data.get(P_STATE) in {"ON", "STANDBY"}
 
 
+async def test_output_mode_readable():
+    client = _client()
+    try:
+        data = await client.async_get(["OUT-1.OUTPUT_MODE"])
+    finally:
+        await client.async_close()
+    assert data.get("OUT-1.OUTPUT_MODE") in {"OFF", "4R", "8R", "70V", "100V", "BTL"}
+
+
 async def test_discovery_finds_outputs():
     client = _client()
     try:

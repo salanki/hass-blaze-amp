@@ -10,10 +10,11 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST, CONF_PORT, Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryNotReady
+from homeassistant.helpers import entity_registry as er
 
 from .const import CLIP_LATCH_SECONDS, DEFAULT_PORT
 from .coordinator import BlazeAmpCoordinator, async_discover
-from .pyblazeamp import BlazeAmpClient, BlazeAmpConnectionError
+from .pyblazeamp import AmpInfo, BlazeAmpClient, BlazeAmpConnectionError, OutputInfo
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -46,6 +47,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: BlazeAmpConfigEntry) -> 
         await client.async_close()
         raise ConfigEntryNotReady(str(err)) from err
 
+    _remove_bridged_output_entities(hass, entry, info, outputs)
     coordinator = BlazeAmpCoordinator(hass, client, info, outputs)
 
     @callback
@@ -64,6 +66,35 @@ async def async_setup_entry(hass: HomeAssistant, entry: BlazeAmpConfigEntry) -> 
         await client.async_close()
         raise
     return True
+
+
+@callback
+def _remove_bridged_output_entities(
+    hass: HomeAssistant,
+    entry: BlazeAmpConfigEntry,
+    info: AmpInfo,
+    outputs: list[OutputInfo],
+) -> None:
+    """Drop entities left over from before an output was bridged.
+
+    A channel taken over by its odd partner (BTL / 70V / 100V) no longer
+    affects the audio, so its gain / mute / clip entities are not created.
+    Remove any the registry still holds from earlier setups; they come back if
+    the bridge is undone and the entry reloads.
+    """
+    stale = {
+        f"{info.serial}_out_{o.number}_{suffix}"
+        for o in outputs
+        if o.bridged_to is not None
+        for suffix in ("gain", "mute", "clip")
+    }
+    if not stale:
+        return
+    ent_reg = er.async_get(hass)
+    for entity in er.async_entries_for_config_entry(ent_reg, entry.entry_id):
+        if entity.unique_id in stale:
+            _LOGGER.debug("Removing %s: output is bridged", entity.entity_id)
+            ent_reg.async_remove(entity.entity_id)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: BlazeAmpConfigEntry) -> bool:

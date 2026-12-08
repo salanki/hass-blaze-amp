@@ -44,6 +44,10 @@ Run once at setup:
    *active* when its zone has a customized (non-`Zone X`) name. Active outputs
    get gain/mute/clip entities; names come from the zone, disambiguated by
    channel when several outputs share a zone.
+4. Read `OUT-n.OUTPUT_MODE` for odd channels. `BTL`, `70V` or `100V` takes over
+   channel n+1: that output is marked `bridged_to=n`, is never active, and any
+   gain/mute/clip entities the registry still holds for it are removed before
+   the platforms set up.
 
 ## Coordinator
 
