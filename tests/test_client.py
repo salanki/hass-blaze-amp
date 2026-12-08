@@ -26,10 +26,12 @@ class FakeReader:
 class FakeWriter:
     def __init__(self) -> None:
         self.written = b""
+        self.writes: list[bytes] = []
         self._closing = False
 
     def write(self, data: bytes) -> None:
         self.written += data
+        self.writes.append(data)
 
     async def drain(self) -> None:
         pass
@@ -208,3 +210,28 @@ def test_zone_state_lock_flags():
     assert ZoneState("A").gain_locked is False
     assert ZoneState("A", mute_enable=False).mute_locked is True
     assert ZoneState("A").mute_locked is False
+
+
+async def test_large_get_is_split_into_small_batches(monkeypatch):
+    # A live 4008 drops replies once one batch needs more than ~33 answers
+    # ("#E0: TXQueue Overflow"), so big GETs must go out in smaller batches.
+    params = [f"ZONE-A.P{i}" for i in range(45)]
+    lines: list[str] = []
+    for p in params:
+        lines += [f"+{p} {p[-2:]}", f"*GET {p}"]
+    writer = _patch_conn(monkeypatch, lines)
+    data = await BlazeAmpClient("h").async_get(params)
+    assert len(data) == 45
+    assert len(writer.writes) >= 3
+    assert all(w.count(b"GET ") <= 20 for w in writer.writes)
+
+
+async def test_tx_queue_overflow_raises_connection_error(monkeypatch):
+    from custom_components.blaze_amp.pyblazeamp import BlazeAmpConnectionError
+
+    _patch_conn(
+        monkeypatch,
+        ["+ZONE-A.GAIN -5.00", "*GET ZONE-A.GAIN", "#E0: TXQueue Overflow - Messages dropped"],
+    )
+    with pytest.raises(BlazeAmpConnectionError, match="TXQueue"):
+        await BlazeAmpClient("h").async_get(["ZONE-A.GAIN", "ZONE-A.MUTE"])

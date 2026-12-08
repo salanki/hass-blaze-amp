@@ -34,6 +34,12 @@ DEFAULT_PORT = 7621
 DEFAULT_TIMEOUT = 6.0
 CLIP_SUBSCRIBE_TARGET = "*.DYN.CLIP"
 
+# The amp's transmit queue overflows when one batch needs more than ~33 replies
+# (verified live on a PZC 4008, fw 2026.32.0: it answers
+# ``#E0: TXQueue Overflow - Messages dropped`` and silently drops the rest), so
+# batched GETs are sent in chunks well under that.
+MAX_BATCH = 20
+
 
 def _strip_quotes(value: str) -> str:
     if len(value) >= 2 and value[0] == '"' and value[-1] == '"':
@@ -175,6 +181,10 @@ class BlazeAmpClient:
                     elif line[0] == "*":
                         acks += 1
                     elif line[0] == "#":
+                        if "TXQueue Overflow" in line:
+                            # Not a per-command ack: replies were dropped, so the
+                            # exchange can never complete. Treat as I/O failure.
+                            raise BlazeAmpConnectionError(f"amp dropped replies: {line[1:]}")
                         acks += 1
                         errors.append(_parse_error(line))
                     # any other line (e.g. PONG) is ignored
@@ -197,7 +207,12 @@ class BlazeAmpClient:
         param_list = list(params)
         if not param_list:
             return {}
-        data, _ = await self._exchange([f"GET {p}" for p in param_list])
+        data: dict[str, str] = {}
+        for i in range(0, len(param_list), MAX_BATCH):
+            chunk, _ = await self._exchange(
+                [f"GET {p}" for p in param_list[i : i + MAX_BATCH]]
+            )
+            data.update(chunk)
         return data
 
     async def async_get_one(self, param: str) -> str | None:
