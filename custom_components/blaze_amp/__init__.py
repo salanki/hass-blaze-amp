@@ -13,7 +13,7 @@ from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers import entity_registry as er
 
 from .const import CLIP_LATCH_SECONDS, DEFAULT_PORT
-from .coordinator import BlazeAmpCoordinator, async_discover
+from .coordinator import BlazeAmpCoordinator, async_discover, async_discover_zones
 from .pyblazeamp import AmpInfo, BlazeAmpClient, BlazeAmpConnectionError, OutputInfo
 
 _LOGGER = logging.getLogger(__name__)
@@ -43,12 +43,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: BlazeAmpConfigEntry) -> 
     )
     try:
         info, outputs = await async_discover(client)
+        zones = await async_discover_zones(client, outputs)
     except BlazeAmpConnectionError as err:
         await client.async_close()
         raise ConfigEntryNotReady(str(err)) from err
 
     _remove_bridged_output_entities(hass, entry, info, outputs)
-    coordinator = BlazeAmpCoordinator(hass, client, info, outputs)
+    coordinator = BlazeAmpCoordinator(hass, client, info, outputs, zones)
 
     @callback
     def _on_clip() -> None:

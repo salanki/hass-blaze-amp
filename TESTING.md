@@ -21,11 +21,16 @@ make check        # lint + test (CI gate)
   and clip-subscription latching/filtering. Uses a fake `asyncio` stream.
 - `test_coordinator.py` — discovery (active-output detection, zone naming +
   disambiguation, Origin odd-only, bridged / Hi-Z partner outputs and removal
-  of their stale entities) and the polled `AmpStatus` snapshot.
+  of their stale entities), zone grouping (stereo pairs, both-flags,
+  last-zone link, missing `ZONE.COUNT`), and the polled `AmpStatus` snapshot
+  including zone state.
 - `test_config_flow.py` — user flow, `cannot_connect`, duplicate-serial abort.
 - `test_switch.py` / `test_number.py` / `test_binary_sensor.py` /
   `test_sensor.py` — entity state + actions against an in-memory `FakeClient`,
-  gain-range rejection, clip push, and unload closing the client.
+  gain-range rejection, clip push, and unload closing the client; zone gain/mute
+  naming, zone limits and fallback, and GPIO-locked / mute-disabled rejection
+  (both from polled state and from the amp's `E126`/`E128`, injected via
+  `FakeClient.fail_sets`).
 
 The in-memory `FakeClient` (in `conftest.py`) serves GETs from a realistic
 parameter snapshot and mutates on SET, so `async_discover` and the coordinator

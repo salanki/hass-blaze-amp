@@ -17,6 +17,9 @@ mute, and signal/clip monitoring — not the upstream playback.
 - **Per-output gain** — adjust the final analog output gain (dB) for each active
   output, named by its zone (e.g. *Kitchen Left*, *Wine Room*).
 - **Per-output mute.**
+- **Per-zone gain and mute** — the zone volume (`ZONE-x.GAIN`, −80…0 dB) and
+  mute. Stereo-linked zones (a left/right pair) are combined into one entity,
+  e.g. *Kitchen Left + Kitchen Right zone gain*.
 - **Signal presence** — input/output signal sensors confirm audio is flowing.
 - **Clip detection** — per-output "recent clip" sensor, latched from the live
   metering stream (clip flags are momentary and push-only).
@@ -30,6 +33,8 @@ mute, and signal/clip monitoring — not the upstream playback.
 | Power | `switch` | Amp-level `POWER_ON`/`POWER_OFF` |
 | `<zone>` gain | `number` | `OUT-n.GAIN`, dB, slider (config) |
 | `<zone>` mute | `switch` | `OUT-n.MUTE` |
+| `<zone>` zone gain | `number` | `ZONE-x.GAIN`, dB, slider bounded by the zone's `GAIN_MIN`/`GAIN_MAX` (config) |
+| `<zone>` zone mute | `switch` | `ZONE-x.MUTE` (control) |
 | Input/Output signal | `binary_sensor` | `SYSTEM.STATUS.SIGNAL_IN/OUT` |
 | `<zone>` recent clip | `binary_sensor` | latched from `DYN.CLIP` subscription |
 | Power state / Dante clock / Sample rate / Dante IP | `sensor` | diagnostic |
@@ -42,6 +47,15 @@ are exposed. On a Blaze amp, an output set to a two-channel mode (**Bridge**,
 output gets no entities; ones created before it was bridged are removed when the
 integration loads. Changing an output mode on the amp needs an integration
 reload to show up.
+
+Zone gain/mute are created for each zone that an exposed output is assigned to.
+When a zone is stereo-linked to the next one (`ZONE-x.STEREO`), the pair gets a
+single gain and a single mute that read and write the first zone of the pair
+(the amp applies it to the whole linked zone). The name joins the zones' names
+with `" + "`, leaving out any zone that still has its default `Zone X` name and
+any second zone that no output is routed to (it is dormant, and may carry an
+old label), so a linked *Zone A (CA Room)* + *Zone B* pair is just
+*Zone A (CA Room) zone gain*.
 
 ## Installation
 
@@ -74,6 +88,12 @@ used as the unique ID, so re-adding by IP is safe.
 - With the amp's default auto-wake mode, turning **off** an amp only sticks while
   no audio is present — if a signal is flowing it re-wakes immediately. Power-off
   is meaningful for idle amps.
+- If a zone's volume is assigned to a GPIO wall volume control, the amp makes
+  its gain read-only: the zone gain entity still shows the value but rejects
+  changes. Likewise zone mute rejects changes when mute is disabled for the zone
+  on the amp.
+- Zone names and stereo links are read at setup. After changing them on the amp,
+  reload the integration.
 - EQ, limiters, speaker presets, Wi-Fi, firmware, and source routing are out of
   scope.
 

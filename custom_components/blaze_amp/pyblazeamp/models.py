@@ -62,6 +62,43 @@ class OutputState:
     mute: bool | None = None
 
 
+@dataclass(frozen=True)
+class ZoneInfo:
+    """Static per-zone (or stereo-linked zone pair) metadata, discovered once.
+
+    ``letter`` is the primary zone that reads and writes go to; ``letters`` is
+    ``("A",)`` for a standalone zone or ``("A", "B")`` for a stereo-linked pair.
+    ``name`` joins the zone names with ``" + "`` for a pair.
+    """
+
+    letter: str
+    letters: tuple[str, ...]
+    name: str
+
+
+@dataclass
+class ZoneState:
+    """Dynamic per-zone state, refreshed each poll (read from the primary zone)."""
+
+    letter: str
+    gain: float | None = None
+    mute: bool | None = None
+    gain_min: float | None = None
+    gain_max: float | None = None
+    gpio_vc: int | None = None
+    mute_enable: bool | None = None
+
+    @property
+    def gain_locked(self) -> bool:
+        """Gain is read-only while a GPIO wall volume control is assigned."""
+        return self.gpio_vc not in (None, 0)
+
+    @property
+    def mute_locked(self) -> bool:
+        """Mute is rejected by the amp when ``MUTE_ENABLE`` is off."""
+        return self.mute_enable is False
+
+
 @dataclass
 class AmpStatus:
     """Dynamic amp state, refreshed each poll cycle."""
@@ -73,6 +110,7 @@ class AmpStatus:
     sample_rate: int | None = None
     dante_ip: str | None = None
     outputs: dict[int, OutputState] = field(default_factory=dict)
+    zones: dict[str, ZoneState] = field(default_factory=dict)
 
     @property
     def is_on(self) -> bool:

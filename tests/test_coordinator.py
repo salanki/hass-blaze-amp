@@ -4,7 +4,11 @@ import pytest
 from homeassistant.helpers import entity_registry as er
 
 from custom_components.blaze_amp.const import DOMAIN
-from custom_components.blaze_amp.coordinator import async_discover
+from custom_components.blaze_amp.coordinator import (
+    _group_zones,
+    async_discover,
+    async_discover_zones,
+)
 
 from .helpers import ORIGIN_PARAMS, FakeClient
 
@@ -73,6 +77,152 @@ async def test_setup_builds_status_snapshot(setup_integration):
     # Only active outputs are polled into the snapshot.
     assert set(status.outputs) == {1, 2, 3, 4, 5, 6, 7, 8}
     assert status.outputs[1].gain == -8.0
+
+
+def test_group_zones_pairs_and_singles():
+    assert _group_zones(list("ABCD"), {"A": True, "C": False}) == [
+        ("A", "B"),
+        ("C",),
+        ("D",),
+    ]
+
+
+def test_group_zones_both_flags_set():
+    # The amp may report STEREO=1 on both zones of a pair: still one A+B group,
+    # never chaining on into B+C.
+    assert _group_zones(list("ABCD"), {"A": True, "B": True}) == [
+        ("A", "B"),
+        ("C",),
+        ("D",),
+    ]
+
+
+def test_group_zones_last_zone_linked():
+    assert _group_zones(list("AB"), {"B": True}) == [("A",), ("B",)]
+
+
+def test_group_zones_uses_fixed_hardware_pairs():
+    # Pairs are always A/B, C/D, E/F, G/H: a missing B never makes A pair with C.
+    assert _group_zones(list("ACD"), {"A": True}) == [("A",), ("C",), ("D",)]
+    assert _group_zones(list("BCDE"), {"B": True, "D": True}) == [
+        ("B",),
+        ("C",),
+        ("D",),
+        ("E",),
+    ]
+
+
+async def test_discover_zones_without_zone_count_keeps_c_independent():
+    # Fallback probing that omits B must not pair A with C.
+    params = dict(FakeClient().params)
+    del params["ZONE.COUNT"]
+    del params["ZONE-B.NAME"]
+    params["OUT-4.SRC"] = "C"
+    params["ZONE-C.NAME"] = "Patio"
+    client = FakeClient(params)
+    _, outputs = await async_discover(client)
+    zones = await async_discover_zones(client, outputs)
+    by_letter = {z.letter: z for z in zones}
+    assert by_letter["A"].letters == ("A", "B")
+    assert by_letter["C"].letters == ("C",)
+    assert by_letter["C"].name == "Patio"
+
+
+async def test_discover_zones_blaze_groups_and_names():
+    client = FakeClient()
+    _, outputs = await async_discover(client)
+    zones = await async_discover_zones(client, outputs)
+    assert [(z.letter, z.letters, z.name) for z in zones] == [
+        ("A", ("A", "B"), "Kitchen Left + Kitchen Right"),
+        ("E", ("E",), "Kitchen SS Spkr"),
+        ("G", ("G",), "Wine Room"),
+    ]
+
+
+async def test_discover_zones_pair_with_default_named_partner():
+    params = dict(FakeClient().params)
+    params["ZONE-B.NAME"] = "Zone B"
+    params["OUT-4.SRC"] = "A"
+    client = FakeClient(params)
+    _, outputs = await async_discover(client)
+    zones = await async_discover_zones(client, outputs)
+    # Live 4008: the linked partner is dormant and keeps its default name, so
+    # it is left out of the entity name.
+    assert zones[0].name == "Kitchen Left"
+
+
+async def test_discover_zones_unrouted_partner_name_is_left_out():
+    # Linked A+B with every output on A: B is dormant, so an old custom label
+    # left on it must not show up in the entity name.
+    params = dict(FakeClient().params)
+    params["ZONE-B.NAME"] = "Old Patio"
+    params["OUT-4.SRC"] = "A"
+    client = FakeClient(params)
+    _, outputs = await async_discover(client)
+    zones = await async_discover_zones(client, outputs)
+    assert zones[0].letters == ("A", "B")
+    assert zones[0].name == "Kitchen Left"
+
+
+async def test_discover_zones_without_zone_count():
+    params = dict(FakeClient().params)
+    del params["ZONE.COUNT"]
+    client = FakeClient(params)
+    _, outputs = await async_discover(client)
+    zones = await async_discover_zones(client, outputs)
+    assert [z.letter for z in zones] == ["A", "E", "G"]
+
+
+async def test_discover_zones_origin():
+    client = FakeClient(ORIGIN_PARAMS)
+    _, outputs = await async_discover(client)
+    zones = await async_discover_zones(client, outputs)
+    assert [(z.letters, z.name) for z in zones] == [(("A",), "Backyard")]
+
+
+async def test_poll_includes_zone_state(setup_integration):
+    entry, _ = await setup_integration()
+    zones = entry.runtime_data.coordinator.data.zones
+    assert set(zones) == {"A", "E", "G"}
+    assert zones["A"].gain == -20.0
+    assert zones["A"].mute is False
+    assert zones["A"].gain_min == -80.0
+    assert zones["A"].gain_max == 0.0
+    assert zones["A"].gain_locked is False
+    assert zones["A"].mute_locked is False
+
+
+async def test_discover_zones_disambiguates_duplicate_names():
+    params = dict(FakeClient().params)
+    params["ZONE-G.NAME"] = "Kitchen SS Spkr"  # same name as zone E
+    client = FakeClient(params)
+    _, outputs = await async_discover(client)
+    zones = await async_discover_zones(client, outputs)
+    assert [z.name for z in zones] == [
+        "Kitchen Left + Kitchen Right",
+        "Kitchen SS Spkr (zone E)",
+        "Kitchen SS Spkr (zone G)",
+    ]
+
+
+def test_pair_name_rules():
+    from custom_components.blaze_amp.coordinator import _pair_name
+
+    ab = {"A", "B"}
+    assert _pair_name(("A", "B"), {"A": "Kitchen Left", "B": "Zone B"}, ab) == "Kitchen Left"
+    assert (
+        _pair_name(("A", "B"), {"A": "Kitchen Left", "B": "Kitchen Right"}, ab)
+        == "Kitchen Left + Kitchen Right"
+    )
+    assert _pair_name(("A", "B"), {"A": "Zone A", "B": "Kitchen Right"}, ab) == "Kitchen Right"
+    assert _pair_name(("A", "B"), {"A": "Zone A", "B": "Zone B"}, ab) == "Zone A"
+    assert _pair_name(("A", "B"), {}, ab) == "Zone A"
+    assert _pair_name(("E",), {"E": "Patio"}, {"E"}) == "Patio"
+    # A custom-named secondary only counts when an output is routed to it.
+    assert (
+        _pair_name(("A", "B"), {"A": "Kitchen Left", "B": "Old Patio"}, {"A"})
+        == "Kitchen Left"
+    )
 
 
 @pytest.mark.parametrize("mode", ["BTL", "70V", "100V"])
@@ -182,3 +332,21 @@ def test_bridged_partners_rule():
     # A partner channel that doesn't exist on this model is not invented.
     assert _bridged_partners([1, 2, 3], {"OUT-3.OUTPUT_MODE": "BTL"}) == {}
     assert _bridged_partners(channels, {}) == {}
+
+
+async def test_bridged_partner_does_not_make_its_zone_used():
+    # A bridged partner plays its primary's audio, not its own zone's: its
+    # stale SRC must not expose that zone or add that zone's label to a pair.
+    params = dict(FakeClient().params)
+    params["OUT-3.OUTPUT_MODE"] = "BTL"  # takes over OUT-4, routed to B
+    params["OUT-5.OUTPUT_MODE"] = "BTL"  # takes over OUT-6
+    params["OUT-6.SRC"] = "C"
+    params["ZONE-C.NAME"] = "Patio"  # only the bridged OUT-6 points at C
+    client = FakeClient(params)
+    _, outputs = await async_discover(client)
+    zones = await async_discover_zones(client, outputs)
+    assert [(z.letters, z.name) for z in zones] == [
+        (("A", "B"), "Kitchen Left"),
+        (("E",), "Kitchen SS Spkr"),
+        (("G",), "Wine Room"),
+    ]
