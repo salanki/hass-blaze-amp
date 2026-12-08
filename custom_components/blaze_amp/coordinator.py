@@ -156,7 +156,10 @@ def _bridged_partners(channels: list[int], modes: dict[str, str]) -> dict[int, i
 
     An odd (primary) output in a two-channel mode (BTL / 70V / 100V) takes over
     the next channel. The primary's mode alone confirms that, so the partner
-    is included even if it didn't answer the gain probe. Even outputs are never
+    is in this map (and in the primary's ``takes_over``) even if it didn't
+    answer the gain probe; the discovered ``outputs`` list only holds channels
+    that did, so anything acting on partners must start from ``takes_over``.
+    Even outputs are never
     primaries, whatever they report, and firmware without ``OUTPUT_MODE``
     pairs nothing.
     """
@@ -279,6 +282,46 @@ async def async_discover_zones(
     ]
 
 
+async def _async_unprobed_partners(
+    client: BlazeAmpClient, outputs: list[OutputInfo]
+) -> list[OutputInfo]:
+    """Inactive OutputInfos for confirmed partners that discovery never probed.
+
+    Only used to find zones the partner used to serve; never polled or exposed.
+    """
+    known = {o.number for o in outputs}
+    pairs = [
+        (o.number, o.takes_over)
+        for o in outputs
+        if o.takes_over is not None and o.takes_over not in known
+    ]
+    if not pairs:
+        return []
+    srcs = await client.async_get([out_src(p) for _, p in pairs])
+    letters = {srcs[out_src(p)] for _, p in pairs if srcs.get(out_src(p))}
+    names = (
+        await client.async_get([zone_name(letter) for letter in letters])
+        if letters
+        else {}
+    )
+    found: list[OutputInfo] = []
+    for primary, partner in pairs:
+        letter = srcs.get(out_src(partner))
+        if not letter:
+            continue
+        found.append(
+            OutputInfo(
+                number=partner,
+                zone=letter,
+                zone_name=names.get(zone_name(letter)),
+                name=f"Output {partner}",
+                active=False,
+                bridged_to=primary,
+            )
+        )
+    return found
+
+
 async def async_zones_lost_to_bridges(
     client: BlazeAmpClient, outputs: list[OutputInfo], zones: list[ZoneInfo]
 ) -> list[str]:
@@ -289,10 +332,16 @@ async def async_zones_lost_to_bridges(
     with those partners counted as active; any zone that only appears then
     lost its last active output to a confirmed bridge. Zones still served by
     another output are in ``zones`` and are never returned.
+
+    Partners come from each primary's ``takes_over``, the one source that
+    doesn't depend on the partner answering the gain probe. A partner missing
+    from ``outputs`` has its route (``SRC``) and zone name read here; if the
+    route can't be read, nothing is guessed.
     """
+    candidates = outputs + await _async_unprobed_partners(client, outputs)
     partners = {
         o.number
-        for o in outputs
+        for o in candidates
         if o.bridged_to is not None
         and o.zone
         and not _is_default_zone_name(o.zone, o.zone_name)
@@ -300,7 +349,7 @@ async def async_zones_lost_to_bridges(
     if not partners:
         return []
     as_before = [
-        replace(o, active=True) if o.number in partners else o for o in outputs
+        replace(o, active=True) if o.number in partners else o for o in candidates
     ]
     kept = {z.letter for z in zones}
     return [

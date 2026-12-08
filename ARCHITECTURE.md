@@ -51,6 +51,9 @@ Run once at setup:
    registry drops any gain/mute/clip entities of n+1, plus the zone gain/mute
    of any zone whose last active output was such a partner
    (`async_zones_lost_to_bridges`; zones still served elsewhere are kept).
+   Partners always come from `takes_over`: one that missed the gain probe has
+   its `SRC` and zone name read just for this check, and if its `SRC` can't
+   be read nothing is removed for it.
 5. `async_discover_zones` reads `ZONE.COUNT` (falling back to probing
    `ZONE-A…H.NAME`), plus each zone's `NAME` and `STEREO`, and groups zones into
    the fixed hardware pairs A/B, C/D, E/F, G/H when the pair's first zone has

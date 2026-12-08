@@ -8,6 +8,7 @@ from custom_components.blaze_amp.coordinator import (
     _group_zones,
     async_discover,
     async_discover_zones,
+    async_zones_lost_to_bridges,
 )
 
 from .helpers import ORIGIN_PARAMS, FakeClient
@@ -423,3 +424,84 @@ async def test_reload_removes_zone_entities_lost_to_a_bridge(hass, setup_integra
     entry, _ = await setup_integration(params, before_setup=_preregister)
     assert removed == expected
     assert {z.letter for z in entry.runtime_data.coordinator.exposed_zones} == {"A", "E", "G"}
+
+
+def _unprobed_partner_params(**overrides: str) -> dict[str, str]:
+    """OUT-3 in BTL takes over OUT-4, which doesn't answer its gain probe but
+    whose route is still readable. OUT-4 is the only output on zone D."""
+    params = dict(FakeClient().params)
+    params["OUT-3.OUTPUT_MODE"] = "BTL"
+    del params["OUT-4.GAIN"]
+    params["OUT-4.SRC"] = "D"
+    params["ZONE-D.NAME"] = "Patio"
+    params.update(overrides)
+    return params
+
+
+async def _lost_zones(params: dict[str, str]) -> list[str]:
+    client = FakeClient(params)
+    _, outputs = await async_discover(client)
+    zones = await async_discover_zones(client, outputs)
+    return await async_zones_lost_to_bridges(client, outputs, zones)
+
+
+async def test_reload_removes_zone_of_unprobed_partner(hass, setup_integration):
+    # Review case: both reload conditions at once. The partner missed the gain
+    # probe AND was the last output on a named zone; that zone's controls go.
+    ent_reg = er.async_get(hass)
+    expected: set[str] = set()
+    removed: set[str] = set()
+
+    def _preregister(entry):
+        for platform, suffix in (("number", "gain"), ("switch", "mute"), ("binary_sensor", "clip")):
+            expected.add(
+                ent_reg.async_get_or_create(
+                    platform, DOMAIN, f"{SERIAL}_out_4_{suffix}", config_entry=entry
+                ).entity_id
+            )
+        for platform, suffix in (("number", "gain"), ("switch", "mute")):
+            expected.add(
+                ent_reg.async_get_or_create(
+                    platform, DOMAIN, f"{SERIAL}_zone_d_{suffix}", config_entry=entry
+                ).entity_id
+            )
+            # Zones still served by other outputs must be left alone.
+            for letter in ("a", "e", "g"):
+                ent_reg.async_get_or_create(
+                    platform, DOMAIN, f"{SERIAL}_zone_{letter}_{suffix}", config_entry=entry
+                )
+        _watch_removals(hass, removed)
+
+    entry, _ = await setup_integration(_unprobed_partner_params(), before_setup=_preregister)
+    assert removed == expected
+    assert {z.letter for z in entry.runtime_data.coordinator.exposed_zones} == {"A", "E", "G"}
+
+
+async def test_lost_zone_found_via_unprobed_partner_route():
+    assert await _lost_zones(_unprobed_partner_params()) == ["D"]
+
+
+async def test_lost_zones_from_probed_and_unprobed_partners_together():
+    # OUT-5 bridges OUT-6 (probed, only output on zone C) while OUT-3 bridges
+    # the unprobed OUT-4 (only output on zone D): both zones are lost.
+    params = _unprobed_partner_params(
+        **{"OUT-5.OUTPUT_MODE": "BTL", "OUT-6.SRC": "C", "ZONE-C.NAME": "Garden"}
+    )
+    assert await _lost_zones(params) == ["C", "D"]
+
+
+async def test_unprobed_partner_with_unreadable_route_loses_nothing():
+    # No readable SRC: nothing identifies the zone, so nothing is guessed.
+    params = _unprobed_partner_params()
+    del params["OUT-4.SRC"]
+    assert await _lost_zones(params) == []
+
+
+async def test_unprobed_partner_on_default_named_zone_loses_nothing():
+    # A factory-named zone never had zone controls to begin with.
+    assert await _lost_zones(_unprobed_partner_params(**{"ZONE-D.NAME": "Zone D"})) == []
+
+
+async def test_unprobed_partner_on_zone_still_served_loses_nothing():
+    # Zone E is still fed by OUT-5 and OUT-6, so it keeps its controls.
+    assert await _lost_zones(_unprobed_partner_params(**{"OUT-4.SRC": "E"})) == []
