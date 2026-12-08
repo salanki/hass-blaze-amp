@@ -157,62 +157,71 @@ class BlazeAmpClient:
         (GET ignores them; SET / verbs raise).
         """
         async with self._lock:
-            await self._ensure_connection()
-            assert self._reader is not None and self._writer is not None
-            payload = "".join(f"{c}\r\n" for c in commands).encode()
-            try:
-                self._writer.write(payload)
-                await asyncio.wait_for(self._writer.drain(), timeout=self._timeout)
-                data: dict[str, str] = {}
-                errors: list[BlazeAmpCommandError] = []
-                acks = 0
-                while acks < len(commands):
-                    raw = await asyncio.wait_for(
-                        self._reader.readline(), timeout=self._timeout
-                    )
-                    if not raw:
-                        raise BlazeAmpConnectionError("connection closed by peer")
-                    line = raw.decode(errors="replace").strip()
-                    if not line:
-                        continue
-                    if line[0] == "+":
-                        param, _, value = line[1:].partition(" ")
-                        data[param] = _strip_quotes(value)
-                    elif line[0] == "*":
-                        acks += 1
-                    elif line[0] == "#":
-                        if "TXQueue Overflow" in line:
-                            # Not a per-command ack: replies were dropped, so the
-                            # exchange can never complete. Treat as I/O failure.
-                            raise BlazeAmpConnectionError(f"amp dropped replies: {line[1:]}")
-                        acks += 1
-                        errors.append(_parse_error(line))
-                    # any other line (e.g. PONG) is ignored
-            except (OSError, asyncio.TimeoutError) as err:
-                await self._drop_connection()
-                raise BlazeAmpConnectionError(f"I/O error: {err}") from err
-            except (BlazeAmpConnectionError, asyncio.CancelledError):
-                # EOF mid-exchange or a cancelled read leaves the socket in an
-                # indeterminate state — discard it so the next call reconnects
-                # cleanly instead of consuming a stale reply.
-                await self._drop_connection()
-                raise
-            return data, errors
+            return await self._exchange_locked(commands)
+
+    async def _exchange_locked(
+        self, commands: list[str]
+    ) -> tuple[dict[str, str], list[BlazeAmpCommandError]]:
+        """:meth:`_exchange` body; the caller must hold ``self._lock``."""
+        await self._ensure_connection()
+        assert self._reader is not None and self._writer is not None
+        payload = "".join(f"{c}\r\n" for c in commands).encode()
+        try:
+            self._writer.write(payload)
+            await asyncio.wait_for(self._writer.drain(), timeout=self._timeout)
+            data: dict[str, str] = {}
+            errors: list[BlazeAmpCommandError] = []
+            acks = 0
+            while acks < len(commands):
+                raw = await asyncio.wait_for(
+                    self._reader.readline(), timeout=self._timeout
+                )
+                if not raw:
+                    raise BlazeAmpConnectionError("connection closed by peer")
+                line = raw.decode(errors="replace").strip()
+                if not line:
+                    continue
+                if line[0] == "+":
+                    param, _, value = line[1:].partition(" ")
+                    data[param] = _strip_quotes(value)
+                elif line[0] == "*":
+                    acks += 1
+                elif line[0] == "#":
+                    if "TXQueue Overflow" in line:
+                        # Not a per-command ack: replies were dropped, so the
+                        # exchange can never complete. Treat as I/O failure.
+                        raise BlazeAmpConnectionError(f"amp dropped replies: {line[1:]}")
+                    acks += 1
+                    errors.append(_parse_error(line))
+                # any other line (e.g. PONG) is ignored
+        except (OSError, asyncio.TimeoutError) as err:
+            await self._drop_connection()
+            raise BlazeAmpConnectionError(f"I/O error: {err}") from err
+        except (BlazeAmpConnectionError, asyncio.CancelledError):
+            # EOF mid-exchange or a cancelled read leaves the socket in an
+            # indeterminate state — discard it so the next call reconnects
+            # cleanly instead of consuming a stale reply.
+            await self._drop_connection()
+            raise
+        return data, errors
 
     async def async_get(self, params: Iterable[str]) -> dict[str, str]:
         """Batch-GET parameters; returns ``{param: value}`` for those that exist.
 
         Unknown parameters simply fail their GET and are absent from the result.
+        The command lock is held across every batch, so a SET can never land
+        between batches and be overwritten by the earlier batch's stale value.
         """
         param_list = list(params)
         if not param_list:
             return {}
         data: dict[str, str] = {}
-        for i in range(0, len(param_list), MAX_BATCH):
-            chunk, _ = await self._exchange(
-                [f"GET {p}" for p in param_list[i : i + MAX_BATCH]]
-            )
-            data.update(chunk)
+        async with self._lock:
+            for i in range(0, len(param_list), MAX_BATCH):
+                chunk, _ = await self._exchange_locked(
+                    [f"GET {p}" for p in param_list[i : i + MAX_BATCH]]
+                )
+                data.update(chunk)
         return data
 
     async def async_get_one(self, param: str) -> str | None:

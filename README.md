@@ -48,9 +48,10 @@ Zone gain/mute are created for each zone that an exposed output is assigned to.
 When a zone is stereo-linked to the next one (`ZONE-x.STEREO`), the pair gets a
 single gain and a single mute that read and write the first zone of the pair
 (the amp applies it to the whole linked zone). The name joins the zones' names
-with `" + "`, leaving out any zone that still has its default `Zone X` name —
-typically the dormant second zone — so a linked *Zone A (CA Room)* + *Zone B*
-pair is just *Zone A (CA Room) zone gain*.
+with `" + "`, leaving out any zone that still has its default `Zone X` name and
+any second zone that no output is routed to (it is dormant, and may carry an
+old label), so a linked *Zone A (CA Room)* + *Zone B* pair is just
+*Zone A (CA Room) zone gain*.
 
 ## Installation
 

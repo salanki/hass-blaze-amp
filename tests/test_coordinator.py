@@ -95,6 +95,33 @@ def test_group_zones_last_zone_linked():
     assert _group_zones(list("AB"), {"B": True}) == [("A",), ("B",)]
 
 
+def test_group_zones_uses_fixed_hardware_pairs():
+    # Pairs are always A/B, C/D, E/F, G/H: a missing B never makes A pair with C.
+    assert _group_zones(list("ACD"), {"A": True}) == [("A",), ("C",), ("D",)]
+    assert _group_zones(list("BCDE"), {"B": True, "D": True}) == [
+        ("B",),
+        ("C",),
+        ("D",),
+        ("E",),
+    ]
+
+
+async def test_discover_zones_without_zone_count_keeps_c_independent():
+    # Fallback probing that omits B must not pair A with C.
+    params = dict(FakeClient().params)
+    del params["ZONE.COUNT"]
+    del params["ZONE-B.NAME"]
+    params["OUT-4.SRC"] = "C"
+    params["ZONE-C.NAME"] = "Patio"
+    client = FakeClient(params)
+    _, outputs = await async_discover(client)
+    zones = await async_discover_zones(client, outputs)
+    by_letter = {z.letter: z for z in zones}
+    assert by_letter["A"].letters == ("A", "B")
+    assert by_letter["C"].letters == ("C",)
+    assert by_letter["C"].name == "Patio"
+
+
 async def test_discover_zones_blaze_groups_and_names():
     client = FakeClient()
     _, outputs = await async_discover(client)
@@ -115,6 +142,19 @@ async def test_discover_zones_pair_with_default_named_partner():
     zones = await async_discover_zones(client, outputs)
     # Live 4008: the linked partner is dormant and keeps its default name, so
     # it is left out of the entity name.
+    assert zones[0].name == "Kitchen Left"
+
+
+async def test_discover_zones_unrouted_partner_name_is_left_out():
+    # Linked A+B with every output on A: B is dormant, so an old custom label
+    # left on it must not show up in the entity name.
+    params = dict(FakeClient().params)
+    params["ZONE-B.NAME"] = "Old Patio"
+    params["OUT-4.SRC"] = "A"
+    client = FakeClient(params)
+    _, outputs = await async_discover(client)
+    zones = await async_discover_zones(client, outputs)
+    assert zones[0].letters == ("A", "B")
     assert zones[0].name == "Kitchen Left"
 
 
@@ -162,12 +202,18 @@ async def test_discover_zones_disambiguates_duplicate_names():
 def test_pair_name_rules():
     from custom_components.blaze_amp.coordinator import _pair_name
 
-    assert _pair_name(("A", "B"), {"A": "Kitchen Left", "B": "Zone B"}) == "Kitchen Left"
+    ab = {"A", "B"}
+    assert _pair_name(("A", "B"), {"A": "Kitchen Left", "B": "Zone B"}, ab) == "Kitchen Left"
     assert (
-        _pair_name(("A", "B"), {"A": "Kitchen Left", "B": "Kitchen Right"})
+        _pair_name(("A", "B"), {"A": "Kitchen Left", "B": "Kitchen Right"}, ab)
         == "Kitchen Left + Kitchen Right"
     )
-    assert _pair_name(("A", "B"), {"A": "Zone A", "B": "Kitchen Right"}) == "Kitchen Right"
-    assert _pair_name(("A", "B"), {"A": "Zone A", "B": "Zone B"}) == "Zone A"
-    assert _pair_name(("A", "B"), {}) == "Zone A"
-    assert _pair_name(("E",), {"E": "Patio"}) == "Patio"
+    assert _pair_name(("A", "B"), {"A": "Zone A", "B": "Kitchen Right"}, ab) == "Kitchen Right"
+    assert _pair_name(("A", "B"), {"A": "Zone A", "B": "Zone B"}, ab) == "Zone A"
+    assert _pair_name(("A", "B"), {}, ab) == "Zone A"
+    assert _pair_name(("E",), {"E": "Patio"}, {"E"}) == "Patio"
+    # A custom-named secondary only counts when an output is routed to it.
+    assert (
+        _pair_name(("A", "B"), {"A": "Kitchen Left", "B": "Old Patio"}, {"A"})
+        == "Kitchen Left"
+    )

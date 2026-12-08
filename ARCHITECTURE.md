@@ -46,13 +46,16 @@ Run once at setup:
    channel when several outputs share a zone.
 4. `async_discover_zones` reads `ZONE.COUNT` (falling back to probing
    `ZONE-A…H.NAME`), plus each zone's `NAME` and `STEREO`, and groups zones into
-   stereo-linked pairs (a zone with `STEREO=1` takes the next zone; an already
-   paired zone is skipped). Groups used by an active output become `ZoneInfo`s
-   named by joining the custom (non-default) zone names with `" + "` (falling
-   back to the primary's name), keyed on the primary (first) zone. Duplicate
-   names get a `(zone X)` suffix.
+   the fixed hardware pairs A/B, C/D, E/F, G/H when the pair's first zone has
+   `STEREO=1`. In the fallback, pairs are resolved before dropping zones the
+   probe missed, so a missing B never pairs A with C. Groups used by an active
+   output become `ZoneInfo`s keyed on the primary (first) zone, named by joining
+   with `" + "` the custom (non-default) names of the primary and of any
+   partner an active output is routed to (falling back to the primary's name).
+   Duplicate names get a `(zone X)` suffix.
 5. Batched GETs are chunked (20 per exchange) because the amp's TX queue
-   overflows beyond ~33 replies.
+   overflows beyond ~33 replies. `async_get` holds the command lock across all
+   chunks, so a SET can't land mid-poll and be overwritten by a stale value.
 
 ## Coordinator
 

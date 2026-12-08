@@ -154,35 +154,46 @@ def _group_zones(
 ) -> list[tuple[str, ...]]:
     """Group zones into stereo-linked pairs and standalone zones, in order.
 
-    ``ZONE-x.STEREO`` links a zone with the *next* zone. A zone already taken
-    as the second half of a pair is skipped, so an amp that reports
-    ``STEREO=1`` on both zones of a pair still yields one ``(A, B)`` group.
+    Stereo pairs are fixed in hardware: A/B, C/D, E/F, G/H (``STEREO`` exists
+    only on A, C, E and G on a live 4008). ``ZONE-x.STEREO`` on a pair's first
+    zone links it with its partner; it never links across pairs, so a missing
+    B can't make A pair with C, and ``STEREO=1`` on a second zone is ignored.
     """
     groups: list[tuple[str, ...]] = []
-    i = 0
-    while i < len(letters):
-        letter = letters[i]
-        if stereo.get(letter) and i + 1 < len(letters):
-            groups.append((letter, letters[i + 1]))
-            i += 2
+    taken: set[str] = set()
+    for letter in letters:
+        if letter in taken:
+            continue
+        idx = ZONE_LETTERS.find(letter)
+        partner = (
+            ZONE_LETTERS[idx + 1]
+            if idx >= 0 and idx % 2 == 0 and idx + 1 < len(ZONE_LETTERS)
+            else None
+        )
+        if partner is not None and stereo.get(letter) and partner in letters:
+            groups.append((letter, partner))
+            taken.add(partner)
         else:
             groups.append((letter,))
-            i += 1
     return groups
 
 
-def _pair_name(group: tuple[str, ...], names: dict[str, str]) -> str:
+def _pair_name(
+    group: tuple[str, ...], names: dict[str, str], used: set[str]
+) -> str:
     """Entity name for a zone or stereo pair.
 
-    Zones in a pair that still carry their default ``Zone X`` name are left
-    out: on a live 4008 the linked partner is dormant (all outputs point at the
-    primary) and keeps its default name. If every zone is default-named, the
-    primary's name is used.
+    Joins the custom names of the primary and of any partner that an exposed
+    output is routed to. On a live 4008 the linked partner is dormant (all
+    outputs point at the primary), and it may keep its default ``Zone X`` name
+    or an old custom label; either way it is left out. If no zone qualifies,
+    the primary's name is used.
     """
     resolved = [names.get(x) or f"Zone {x}" for x in group]
     custom = [
-        n for x, n in zip(group, resolved, strict=True)
-        if not _is_default_zone_name(x, n)
+        n
+        for x, n in zip(group, resolved, strict=True)
+        if not _is_default_zone_name(x, n) and (x == group[0] or x in used)
     ]
     return " + ".join(custom) if custom else resolved[0]
 
@@ -197,24 +208,34 @@ async def async_discover_zones(
         regs = await client.async_get(
             [zone_name(x) for x in letters] + [zone_stereo(x) for x in letters]
         )
+        stereo = {x: bool(to_bool(regs.get(zone_stereo(x)))) for x in letters}
+        groups = _group_zones(letters, stereo)
     else:
-        # No ZONE.COUNT: probe every possible zone and keep the ones that exist.
+        # No ZONE.COUNT: probe every possible zone. Resolve the fixed hardware
+        # pairs first, then keep groups whose primary answered, so a zone the
+        # probe missed can't shift the pairing.
         regs = await client.async_get(
             [zone_name(x) for x in ZONE_LETTERS]
             + [zone_stereo(x) for x in ZONE_LETTERS]
         )
-        letters = [x for x in ZONE_LETTERS if zone_name(x) in regs]
+        stereo = {x: bool(to_bool(regs.get(zone_stereo(x)))) for x in ZONE_LETTERS}
+        groups = [
+            g
+            for g in _group_zones(list(ZONE_LETTERS), stereo)
+            if zone_name(g[0]) in regs
+        ]
 
-    stereo = {x: bool(to_bool(regs.get(zone_stereo(x)))) for x in letters}
     used = {o.zone for o in outputs if o.active and o.zone}
 
     zones: list[ZoneInfo] = []
-    for group in _group_zones(letters, stereo):
+    for group in groups:
         if not used.intersection(group):
             continue
         names = {x: regs[zone_name(x)] for x in group if zone_name(x) in regs}
         zones.append(
-            ZoneInfo(letter=group[0], letters=group, name=_pair_name(group, names))
+            ZoneInfo(
+                letter=group[0], letters=group, name=_pair_name(group, names, used)
+            )
         )
 
     # Two groups with the same name would give indistinguishable entities;

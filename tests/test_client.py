@@ -235,3 +235,33 @@ async def test_tx_queue_overflow_raises_connection_error(monkeypatch):
     )
     with pytest.raises(BlazeAmpConnectionError, match="TXQueue"):
         await BlazeAmpClient("h").async_get(["ZONE-A.GAIN", "ZONE-A.MUTE"])
+
+
+async def test_set_waits_for_every_batch_of_a_get(monkeypatch):
+    # A poll that spans several batches must hold the command lock throughout:
+    # a SET acknowledged between batches would be overwritten in HA by the
+    # poll's stale value from the first batch.
+    params = [f"OUT-1.P{i}" for i in range(21)]
+    lines: list[str] = []
+    for p in params:
+        lines += [f"+{p} 0", f"*GET {p}"]
+    lines.append("*SET OUT-1.MUTE 1")
+    writer = _patch_conn(monkeypatch, lines)
+
+    real_readline = FakeReader.readline
+
+    async def _yielding_readline(self):
+        await asyncio.sleep(0)  # let the queued SET contend for the lock
+        return await real_readline(self)
+
+    monkeypatch.setattr(FakeReader, "readline", _yielding_readline)
+
+    client = BlazeAmpClient("h")
+    get_task = asyncio.create_task(client.async_get(params))
+    await asyncio.sleep(0)
+    await asyncio.sleep(0)  # the GET now holds the lock, mid first batch
+    set_task = asyncio.create_task(client.async_set("OUT-1.MUTE", "1"))
+    data, _ = await asyncio.gather(get_task, set_task)
+
+    assert len(data) == 21
+    assert [w.split(b" ", 1)[0] for w in writer.writes] == [b"GET", b"GET", b"SET"]

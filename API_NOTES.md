@@ -12,8 +12,9 @@ PowerZone Connect 4008 (firmware 2026.32.0) on 2026-12-07.
 - **Batch limit:** the amp's transmit queue overflows when one batch needs more
   than ~33 replies (verified on the 4008: N=30 GETs fine, N=40 returns 33 acks
   then `#E0: TXQueue Overflow - Messages dropped`, and the rest never arrive).
-  The client sends batched GETs in chunks of 20 and treats `#E0 … TXQueue
-  Overflow` as a connection error.
+  The client sends batched GETs in chunks of 20, holding its command lock across
+  all chunks of one GET, and treats `#E0 … TXQueue Overflow` as a connection
+  error.
 - Also exposed over WebSocket (`ws://<ip>/ws`) and JSON-RPC (`http://<ip>/jrpc`,
   used by the official app for Wi-Fi/firmware). This integration uses raw TCP.
 - The amp accepts **multiple simultaneous TCP clients** (verified: a long-lived
