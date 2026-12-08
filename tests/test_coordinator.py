@@ -132,27 +132,53 @@ async def test_existing_bridged_partner_entities_are_removed(hass, setup_integra
     params = dict(FakeClient().params)
     params["OUT-3.OUTPUT_MODE"] = "BTL"
     ent_reg = er.async_get(hass)
+    kinds = (("number", "gain"), ("switch", "mute"), ("binary_sensor", "clip"))
+    stale_ids: set[str] = set()
+    removed: set[str] = set()
+
+    def _on_registry_update(event):
+        if event.data["action"] == "remove":
+            removed.add(event.data["entity_id"])
 
     def _preregister(entry):
         # Entities created before output 4 was bridged into output 3.
-        for platform, suffix in (
-            ("number", "gain"),
-            ("switch", "mute"),
-            ("binary_sensor", "clip"),
-        ):
-            ent_reg.async_get_or_create(
-                platform, DOMAIN, f"{SERIAL}_out_4_{suffix}", config_entry=entry
+        for platform, suffix in kinds:
+            stale_ids.add(
+                ent_reg.async_get_or_create(
+                    platform, DOMAIN, f"{SERIAL}_out_4_{suffix}", config_entry=entry
+                ).entity_id
             )
-        ent_reg.async_get_or_create(
-            "number", DOMAIN, f"{SERIAL}_out_3_gain", config_entry=entry
-        )
+        # Neighbours that must not be touched: the bridge's primary, an
+        # unrelated output, and an amp-level entity. Platform setup would
+        # recreate a removed one (current HA even reuses its registry id), so
+        # watch for removals rather than checking what exists afterwards.
+        for platform, uid in (
+            *((p, f"{SERIAL}_out_3_{s}") for p, s in kinds),
+            ("number", f"{SERIAL}_out_5_gain"),
+            ("switch", f"{SERIAL}_power"),
+        ):
+            ent_reg.async_get_or_create(platform, DOMAIN, uid, config_entry=entry)
+        hass.bus.async_listen(er.EVENT_ENTITY_REGISTRY_UPDATED, _on_registry_update)
 
     await setup_integration(params, before_setup=_preregister)
 
-    for platform, suffix in (
-        ("number", "gain"),
-        ("switch", "mute"),
-        ("binary_sensor", "clip"),
-    ):
+    assert removed == stale_ids
+    for platform, suffix in kinds:
         assert ent_reg.async_get_entity_id(platform, DOMAIN, f"{SERIAL}_out_4_{suffix}") is None
-    assert ent_reg.async_get_entity_id("number", DOMAIN, f"{SERIAL}_out_3_gain")
+
+
+def test_bridged_partners_rule():
+    from custom_components.blaze_amp.coordinator import _bridged_partners
+
+    channels = list(range(1, 9))
+    modes = {
+        "OUT-1.OUTPUT_MODE": "8R",
+        "OUT-3.OUTPUT_MODE": "btl",
+        "OUT-4.OUTPUT_MODE": "BTL",  # even channel: never a primary
+        "OUT-5.OUTPUT_MODE": "70V",
+        "OUT-7.OUTPUT_MODE": "100V",
+    }
+    assert _bridged_partners(channels, modes) == {4: 3, 6: 5, 8: 7}
+    # A partner channel that doesn't exist on this model is not invented.
+    assert _bridged_partners([1, 2, 3], {"OUT-3.OUTPUT_MODE": "BTL"}) == {}
+    assert _bridged_partners(channels, {}) == {}

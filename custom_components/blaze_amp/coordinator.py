@@ -110,14 +110,8 @@ async def async_discover(client: BlazeAmpClient) -> tuple[AmpInfo, list[OutputIn
     letters = sorted({srcs[out_src(n)] for n in channels if out_src(n) in srcs})
     zone_names = await client.async_get([zone_name(letter) for letter in letters])
 
-    # An odd output in a two-channel mode (BTL / 70V / 100V) takes over the
-    # next channel. Firmware without OUTPUT_MODE simply pairs nothing.
     modes = await client.async_get([out_mode(n) for n in channels if n % 2 == 1])
-    bridged = {
-        n + 1: n
-        for n in channels
-        if (modes.get(out_mode(n)) or "").strip().upper() in PAIRED_OUTPUT_MODES
-    }
+    bridged = _bridged_partners(channels, modes)
 
     outputs: list[OutputInfo] = []
     for n in channels:
@@ -142,6 +136,22 @@ async def async_discover(client: BlazeAmpClient) -> tuple[AmpInfo, list[OutputIn
 
     _disambiguate_names(outputs)
     return info, outputs
+
+
+def _bridged_partners(channels: list[int], modes: dict[str, str]) -> dict[int, int]:
+    """Map each output taken over by its partner to that partner's number.
+
+    An odd (primary) output in a two-channel mode (BTL / 70V / 100V) takes over
+    the next channel. Even outputs are never primaries, whatever they report,
+    and firmware without ``OUTPUT_MODE`` pairs nothing.
+    """
+    return {
+        n + 1: n
+        for n in channels
+        if n % 2 == 1
+        and n + 1 in channels
+        and (modes.get(out_mode(n)) or "").strip().upper() in PAIRED_OUTPUT_MODES
+    }
 
 
 def _disambiguate_names(outputs: list[OutputInfo]) -> None:

@@ -59,7 +59,11 @@ async def test_output_mode_readable():
         data = await client.async_get(["OUT-1.OUTPUT_MODE"])
     finally:
         await client.async_close()
-    assert data.get("OUT-1.OUTPUT_MODE") in {"OFF", "4R", "8R", "70V", "100V", "BTL"}
+    mode = data.get("OUT-1.OUTPUT_MODE")
+    if mode is None:
+        # Older firmware has no OUTPUT_MODE; discovery then pairs nothing.
+        pytest.skip("amp firmware has no OUT-n.OUTPUT_MODE register")
+    assert mode in {"OFF", "4R", "8R", "70V", "100V", "BTL"}
 
 
 async def test_discovery_finds_outputs():
