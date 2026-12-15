@@ -39,6 +39,12 @@ class OutputInfo:
     ``ZONE-<letter>.NAME``); ``active`` is True when that zone has a customized
     name (i.e. it is actually wired to a speaker), False for default ``Zone X``
     names.
+
+    ``bridged_to`` is set when this channel is driven by the previous (odd)
+    output in a two-channel mode (BTL / 70V / 100V); such an output is never
+    active. ``takes_over`` is the reverse, on that odd output: the partner
+    channel it drives, known from its own mode even if the partner didn't
+    answer discovery.
     """
 
     number: int
@@ -46,6 +52,8 @@ class OutputInfo:
     zone_name: str | None
     name: str
     active: bool
+    bridged_to: int | None = None
+    takes_over: int | None = None
 
 
 @dataclass

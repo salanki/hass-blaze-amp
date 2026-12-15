@@ -65,6 +65,17 @@ def out_src(n: int) -> str:
     return f"OUT-{n}.SRC"
 
 
+def out_mode(n: int) -> str:
+    return f"OUT-{n}.OUTPUT_MODE"
+
+
+# Output modes that drive one speaker from two channels: the odd (primary)
+# channel takes over the next one, which keeps reporting stale settings that no
+# longer affect the audio (verified live: OUT-3 BTL, OUT-4 still "8R"; the
+# Blaze web UI greys output 4 out).
+PAIRED_OUTPUT_MODES = frozenset({"BTL", "70V", "100V"})
+
+
 def zone_name(letter: str) -> str:
     return f"ZONE-{letter}.NAME"
 

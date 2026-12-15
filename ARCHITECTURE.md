@@ -44,16 +44,26 @@ Run once at setup:
    *active* when its zone has a customized (non-`Zone X`) name. Active outputs
    get gain/mute/clip entities; names come from the zone, disambiguated by
    channel when several outputs share a zone.
-4. `async_discover_zones` reads `ZONE.COUNT` (falling back to probing
+4. Read `OUT-n.OUTPUT_MODE` for odd channels. `BTL`, `70V` or `100V` takes over
+   channel n+1: output n records `takes_over=n+1` (confirmed by its own mode,
+   even if n+1 didn't answer the gain probe), and n+1, if discovered, is marked
+   `bridged_to=n` and is never active. Before the platforms set up, the
+   registry drops any gain/mute/clip entities of n+1, plus the zone gain/mute
+   of any zone whose last active output was such a partner
+   (`async_zones_lost_to_bridges`; zones still served elsewhere are kept).
+   Partners always come from `takes_over`: one that missed the gain probe has
+   its `SRC` and zone name read just for this check, and if its `SRC` can't
+   be read nothing is removed for it.
+5. `async_discover_zones` reads `ZONE.COUNT` (falling back to probing
    `ZONE-A…H.NAME`), plus each zone's `NAME` and `STEREO`, and groups zones into
    the fixed hardware pairs A/B, C/D, E/F, G/H when the pair's first zone has
    `STEREO=1`. In the fallback, pairs are resolved before dropping zones the
    probe missed, so a missing B never pairs A with C. Groups used by an active
-   output become `ZoneInfo`s keyed on the primary (first) zone, named by joining
-   with `" + "` the custom (non-default) names of the primary and of any
-   partner an active output is routed to (falling back to the primary's name).
-   Duplicate names get a `(zone X)` suffix.
-5. Batched GETs are chunked (20 per exchange) because the amp's TX queue
+   (so never a bridged) output become `ZoneInfo`s keyed on the primary (first)
+   zone, named by joining with `" + "` the custom (non-default) names of the
+   primary and of any partner an active output is routed to (falling back to
+   the primary's name). Duplicate names get a `(zone X)` suffix.
+6. Batched GETs are chunked (20 per exchange) because the amp's TX queue
    overflows beyond ~33 replies. `async_get` holds the command lock across all
    chunks, so a SET can't land mid-poll and be overwritten by a stale value.
 
